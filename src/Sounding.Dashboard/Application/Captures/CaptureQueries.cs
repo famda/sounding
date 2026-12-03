@@ -31,6 +31,7 @@ public static class RequestCaptureHandler
         var container = scope.Container!;
         var label = container.Name ?? container.ContainerId;
         if (container.Status != ContainerStatus.Online) return Result<CaptureRequested>.Conflict($"Container {label} is not running.");
+        if (!container.CanCapture) return Result<CaptureRequested>.Conflict($"Container {label} cannot capture packets: packet capture is off in its agent, or the agent cannot reach the dashboard for captures.");
 
         if (await repository.RequestCaptureAsync(container.ContainerId, seconds, cancellationToken) is { } id) return new CaptureRequested(id, container.ContainerId, seconds);
         return Result<CaptureRequested>.Conflict($"A capture of container {label} is already in progress.");

@@ -22,5 +22,5 @@ FROM mcr.microsoft.com/dotnet/aspnet:11.0.0
 WORKDIR /app
 COPY --from=build /app .
 USER $APP_UID
-EXPOSE 8080
+EXPOSE 8080 4318
 ENTRYPOINT ["dotnet", "Sounding.Dashboard.dll"]

@@ -3,23 +3,38 @@ title: Configuration settings
 description: Every setting of the Sounding agent and dashboard.
 ---
 
-You configure Sounding with environment variables, all starting with `SOUNDING_`. Set the agent's settings on each
-container you monitor, and the dashboard's on the dashboard.
+You configure Sounding with environment variables. They start with `SOUNDING_`, except the standard OpenTelemetry
+ones the agent also reads. Set the agent's settings on each container you monitor, and the dashboard's on the dashboard.
 
 > [!NOTE]
 > Docker applies changed environment variables only when it recreates the container: run `docker compose up -d` after
 > changing them. On Kubernetes, restart the pods: `kubectl rollout restart deployment <name>`.
 
-Jump to [agent connection](#connection), [names and identity](#names-and-identity),
+Jump to [where the agent sends its data](#destination), [names and identity](#names-and-identity),
 [sampling and history](#sampling-and-history), or [dashboard settings](#dashboard).
 
 ## Agent
 
-### Connection
+### Destination
+
+The agent sends its data over OTLP, the OpenTelemetry protocol: to the Sounding dashboard's OTLP port
+(`http://<dashboard>:4318`), to an OpenTelemetry Collector, or to any other tool that receives OTLP. It needs one of
+these two sets of variables. Without either, it writes which ones to set to the container's logs and doesn't report;
+your application runs as usual.
 
 | Setting | Default | Description |
 |---|---|---|
-| `SOUNDING_CONNECTION_STRING` | *Required* | The PostgreSQL connection string. Use the same database for every container and the dashboard. See [set up the database](../operate/set-up-the-database.md). |
+| `SOUNDING_OTLP_ENDPOINT` | *None* | Where the agent sends its data, such as `http://sounding-dashboard:4318`. When set, the agent ignores every `OTEL_EXPORTER_OTLP_*` variable, so your application's OpenTelemetry settings and keys never go to Sounding's destination. Sent over HTTP (OTLP/HTTP with protobuf), gzip-compressed, with a 10-second timeout. |
+| `SOUNDING_OTLP_HEADERS` | *None* | Headers sent with every request, as comma-separated `key=value` pairs with percent-encoded values, such as `authorization=Bearer%20<token>`. |
+| `SOUNDING_OTLP_CERTIFICATE` | The system's trusted certificates | A PEM file of the certificate authority that signed the destination's certificate, for HTTPS with your own CA. |
+| `SOUNDING_OTLP_CLIENT_CERTIFICATE`, `SOUNDING_OTLP_CLIENT_KEY` | *None* | A PEM client certificate and its private key, for mutual TLS. Set both or neither. |
+| `OTEL_EXPORTER_OTLP_*` | *None* | The standard OpenTelemetry exporter variables, used when `SOUNDING_OTLP_ENDPOINT` isn't set: `ENDPOINT`, `HEADERS`, `PROTOCOL` (`http/protobuf`, the default, or `grpc`), `CERTIFICATE`, `CLIENT_CERTIFICATE`, `CLIENT_KEY`, `TIMEOUT` (milliseconds) and `COMPRESSION` (`gzip`, the default, or `none`), and their `OTEL_EXPORTER_OTLP_LOGS_*` and `OTEL_EXPORTER_OTLP_METRICS_*` forms. Often already set for your application: the agent then sends to the same place. |
+| `SOUNDING_DASHBOARD_URL` | The destination, over HTTP | Where the agent asks the dashboard for [packet captures](../dashboard/capture-packets.md): the dashboard's OTLP port, such as `http://sounding-dashboard:4318`. Set it when the data goes through a collector or over gRPC; without it, the container can't capture packets. It uses the same headers and certificates as the data. |
+
+After reading them, the agent removes every `OTEL_*` variable from its own process, so the application's other
+OpenTelemetry settings never change what it sends. The standard `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` variables
+apply. See [use Sounding with your OpenTelemetry tools](../operate/opentelemetry-tools.md)
+for what the agent sends.
 
 ### Names and identity
 
@@ -38,9 +53,9 @@ See [hosts, containers, and the fleet](../concepts/hosts-and-containers.md#ident
 
 | Setting | Default | Description |
 |---|---|---|
-| `SOUNDING_INTERVAL_MILLISECONDS` | `1000` | How often the container is measured, in milliseconds. The minimum is `250`. Measuring less often reduces the load on the database. |
-| `SOUNDING_BUFFER_MINUTES` | `15` | How long the agent holds its figures in memory while it can't write them: the database is unreachable, or the dashboard hasn't created Sounding's tables yet. It writes them once it can; older figures are dropped. Values below `1` use `1`. |
-| `SOUNDING_SAMPLE_HOST` | `true` | Whether this container may report its host's figures. Set it to `false` on short-lived containers, such as scheduled jobs, so that a long-running container reports the host. At least one container per host must keep it `true`. |
+| `SOUNDING_INTERVAL_MILLISECONDS` | `1000` | How often the container is measured, in milliseconds. The minimum is `250`. Measuring less often reduces the load on the dashboard and its database. |
+| `SOUNDING_BUFFER_MINUTES` | `15` | How long the agent holds its figures in memory while it can't send them: the destination is unreachable or refuses them. It sends them, oldest first, once it can; older figures are dropped. Values below `1` use `1`. |
+| `SOUNDING_SAMPLE_HOST` | `true` | Whether this container reports its host's figures. Every container that does sends them; the dashboard keeps one copy per host. Set it to `false` where another container, such as a node agent, reports the host. At least one container per host must keep it `true`. |
 | `SOUNDING_SAMPLE_NETWORK` | `true` | Whether this container reports its network. In a Kubernetes pod with several monitored containers, set it to `false` on all but one. |
 | `SOUNDING_CLUSTER_NETWORKS` | *None* | Kubernetes: the cluster's pod and Service ranges, such as `10.244.0.0/16,10.96.0.0/16`. Calls to addresses in these ranges are matched to the pod that owns them on any node, and never counted as internet traffic. See [set the cluster's ranges](../deployment/kubernetes.md#set-the-clusters-ranges). |
 | `SOUNDING_CLUSTER_DOMAIN` | `cluster.local` | Kubernetes: the cluster's DNS domain, used to name the Services containers call, as `<service>.<namespace>.svc`. |
@@ -87,8 +102,7 @@ Change these only if your environment puts these resources elsewhere.
 
 | Setting | Default | Description |
 |---|---|---|
-| `SOUNDING_CONNECTION_STRING` | *Required* | The PostgreSQL connection string, to the same database as the agents. Its user creates and updates Sounding's tables. |
-| `SOUNDING_AGENT_ROLE` | *None* | A database user the agents connect as. On every start, the dashboard grants it what agents need and nothing more; see [give the agents their own user](../operate/set-up-the-database.md#give-the-agents-their-own-user). |
+| `SOUNDING_CONNECTION_STRING` | *Required* | The PostgreSQL connection string. Its user creates and updates Sounding's tables. Only the dashboard connects to the database. |
 
 ### History
 
@@ -113,9 +127,16 @@ Hiding a host or container doesn't delete its history.
 |---|---|---|
 | `SOUNDING_LOGGING__LOGLEVEL__DEFAULT` | `Information` | How much the dashboard writes to its logs. |
 
-### Health checks
+### Ports and health checks
 
-The dashboard listens on port `8080`, and has two endpoints for health checks:
+The dashboard listens on two ports:
+
+| Port | Serves |
+|---|---|
+| `8080` | The pages, the [REST API](api.md) and the MCP endpoint. Change it with `ASPNETCORE_HTTP_PORTS`. |
+| `4318` | OTLP/HTTP with protobuf bodies, where agents and collectors send their data (`/v1/logs`, `/v1/metrics`), and where agents ask for packet captures. Nothing else is served there. The port inside the container is fixed: to use another one, map it, such as `ports: ["14318:4318"]` in Compose or `port: 14318` with `targetPort: 4318` in a Kubernetes Service, and include it in `SOUNDING_OTLP_ENDPOINT`. |
+
+It has two endpoints for health checks, on port `8080`:
 
 | Endpoint | Answers |
 |---|---|

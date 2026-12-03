@@ -9,4 +9,8 @@
   <Folder Name="/src/" />
   <Project Path="src/Sounding.Agent/Sounding.Agent.csproj" />
   <Project Path="src/Sounding.Dashboard/Sounding.Dashboard.csproj" />
+  <Folder Name="/tests/">
+    <Project Path="tests/Sounding.Agent.Tests/Sounding.Agent.Tests.csproj" />
+    <Project Path="tests/Sounding.IntegrationTests/Sounding.IntegrationTests.csproj" />
+  </Folder>
 </Solution>

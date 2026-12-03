@@ -1,0 +1,45 @@
+# The test stack, layered on docker-compose.yml by .\platform.ps1 test (project sounding-test, example.env): nothing
+# is published on the host, so it runs beside the development stack. PostgreSQL keeps its data in memory and skips
+# durability, which tests don't need.
+services:
+  # Started by the E2E suite only.
+  dashboard:
+    profiles: [e2e]
+    ports: !reset []
+
+  db:
+    ports: !reset []
+    volumes: !reset []
+    tmpfs: [/var/lib/postgresql]
+    command: [postgres, -c, fsync=off, -c, synchronous_commit=off, -c, full_page_writes=off]
+    restart: "no"
+
+  # Between agents and the test runner's dashboard, as readers run one (tests/collector.yaml). Started with the runner.
+  collector:
+    profiles: [runner]
+    image: otel/opentelemetry-collector-contrib:0.140.0
+    volumes: [./tests/collector.yaml:/etc/otelcol-contrib/config.yaml:ro]
+    restart: "no"
+
+  # Run on demand (compose run), never by up.
+  platform-test-runner:
+    profiles: [runner]
+    build:
+      context: .
+      dockerfile: tests/Dockerfile
+    environment:
+      SOUNDING_TEST_CONNECTION_STRING: "Host=db;Database=sounding;Username=sounding;Password=${SOUNDING_DB_PASSWORD}"
+      SOUNDING_TESTS_HOST: ${SOUNDING_TESTS_HOST:-}
+      SOUNDING_TESTS_GPU: ${SOUNDING_TESTS_GPU:-}
+      SOUNDING_TEST_COLLECTOR: collector
+    volumes:
+      - ./test-results:/src/test-results
+    depends_on:
+      db:
+        condition: service_healthy
+      collector:
+        condition: service_started
+    # The collector sends to the runner's in-process dashboard and stand-in receiver by this name.
+    networks:
+      default:
+        aliases: [test-runner]

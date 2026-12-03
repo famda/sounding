@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Options;
 using Npgsql;
 
 namespace Sounding.Dashboard.Data;
@@ -13,13 +12,12 @@ public sealed class DatabaseState
     public void MarkReady() => _ready.TrySetResult();
 }
 
-// Migrates the database when the dashboard starts (waiting for it while it's unreachable), grants the agents' role,
-// then runs the maintenance every minute. A database the dashboard must not run against stops it.
+// Migrates the database when the dashboard starts (waiting for it while it's unreachable), then runs the
+// maintenance every minute. A database the dashboard must not run against stops it.
 public sealed class DatabaseSetup(
     NpgsqlDataSource dataSource,
     DatabaseMaintenance maintenance,
     DatabaseState state,
-    IOptions<DashboardOptions> options,
     IHostApplicationLifetime lifetime,
     ILogger<DatabaseSetup> logger) : BackgroundService
 {
@@ -50,18 +48,6 @@ public sealed class DatabaseSetup(
         }
 
         logger.LogInformation("Database schema at version {Version}", DatabaseSchema.Version);
-        if (options.Value.AgentRole is { Length: > 0 } role)
-        {
-            try
-            {
-                await DatabaseSchema.GrantAgentAsync(dataSource, role, stoppingToken);
-                logger.LogInformation("Granted the agents' role {Role} what agents need", role);
-            }
-            catch (PostgresException ex)
-            {
-                logger.LogError("Could not grant the agents' role {Role}: {Message}", role, ex.MessageText);
-            }
-        }
 
         using var timer = new PeriodicTimer(Every);
         do

@@ -9,9 +9,9 @@ namespace Sounding.Agent.Sampling;
 
 public sealed class TrafficSampler(IOptions<AgentOptions> options, HostIdentity identity, ILogger<TrafficSampler> logger) : IDisposable
 {
-    private const int MaxListed = 200;
+    internal const int MaxListed = 200;
     private const int MaxMetadata = 8192;
-    private const int MaxPeers = 512;
+    internal const int MaxPeers = 512;
     private const int FirstEphemeralPort = 32768;
 
     private static readonly TimeSpan FlowExpiry = TimeSpan.FromMinutes(60);
@@ -382,6 +382,12 @@ public sealed class TrafficSampler(IOptions<AgentOptions> options, HostIdentity 
     public bool Capturing
     {
         get { lock (_lock) return _capture is not null; }
+    }
+
+    // Whether net-meter runs, which captures packets.
+    public bool CanCapture
+    {
+        get { lock (_lock) return _helper is { HasExited: false }; }
     }
 
     public IReadOnlyList<AgentEvent> TakeEvents()

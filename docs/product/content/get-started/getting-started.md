@@ -1,88 +1,50 @@
 ---
 title: Getting started
-description: Choose where to start with Sounding, see what every setup involves, and check that yours can run it.
+description: Choose a demo or deployment guide and check what you need to run Sounding.
 ---
 
-Every Sounding setup has the same three parts: the agent inside each container you monitor, a PostgreSQL database
-they all report to, and the dashboard that shows what they report. This page helps you choose where to start, and
-lists what your containers and machines need.
+Start with one container. Once it reports, you can compare its CPU and memory use with its limits, then look at
+the processes behind those numbers. It's easier to see what Sounding adds with one service you recognize than
+with a whole fleet at once.
 
 ## Choose where to start
 
-Choose a sample or go directly to the setup guide for your own application.
+If you're curious but don't want to change an application yet, [try the Docker demo](docker-demo.md). A client
+calls a web server, so you have traffic to follow as soon as the dashboard opens. The
+[Kubernetes demo](kubernetes-demo.md) lets you follow the same kind of traffic as pods come and go.
 
-| Your starting point | Guide |
-|---|---|
-| Sample Compose application | [Try the Docker demo](docker-demo.md) with a web server and a client. |
-| Sample Kubernetes workload | [Try the Kubernetes demo](kubernetes-demo.md) on Docker Desktop’s cluster. |
-| Your Compose service | [Set up Sounding with Docker Compose](../deployment/docker-compose.md) |
-| Your Kubernetes workload | [Set up Sounding on Kubernetes](../deployment/kubernetes.md) |
-| Your Aspire AppHost | [Set up Sounding with Aspire](../deployment/aspire.md) |
+If you're ready to monitor your own application, pick a service whose normal activity you know. Follow the
+guide for [Docker Compose](../deployment/docker-compose.md), [Kubernetes](../deployment/kubernetes.md), or
+[Aspire](../deployment/aspire.md), then send it a request or run a small job while you watch its live figures.
 
-## What every setup involves
-
-1. **Run the agent inside your container.** In an image you build, copy in the agent and start your application
-   through its launcher. On Kubernetes, an init container can also supply the agent if cluster policy permits.
-
-   ```dockerfile title="Dockerfile"
-   COPY --from=famda/sounding:agent-latest /opt/sounding /opt/sounding
-   ENTRYPOINT ["/opt/sounding/run", "node", "server.js"]
-   ```
-
-2. **Point it at the database.** One setting, `SOUNDING_CONNECTION_STRING`, names the PostgreSQL database. Every
-   monitored container and the dashboard use the same one.
-3. **Open the dashboard.** Within a few seconds, your host and container appear with live figures.
-
-Each container you want to monitor needs the agent; adding it to one doesn't monitor the others. When the first one
-reports, [monitor more containers and hosts](monitor-containers-and-hosts.md) the same way.
+Already have somewhere to send telemetry? [Use your OpenTelemetry tools](../operate/opentelemetry-tools.md)
+to see which metrics and events you can use there, with or without Sounding's own dashboard.
 
 ## Requirements
 
-Check these before you add the agent to your images.
+Run the agent in each container you want to monitor. All paths require **x86-64 or ARM64 Linux containers with
+cgroup v2**, as on current Linux distributions and Docker Desktop. Debian, Alpine, BusyBox, and distroless images
+can all run the agent. Supported runtimes are Docker Engine with Compose v2, Docker Desktop, and Kubernetes with
+containerd. Podman and 32-bit ARM aren't supported.
 
-### Containers
-
-| Requirement | Details |
-|---|---|
-| Processor | **x86-64** (amd64) or **ARM64** (arm64), including Apple silicon Macs. Docker picks the matching image automatically. 32-bit ARM isn't supported. |
-| Operating system | **Linux** containers, with **cgroup v2**, the default on current Linux distributions and Docker Desktop. |
-| Base image | Any Linux image: Debian, Ubuntu, Red Hat-based, Alpine, BusyBox, or distroless. The agent brings everything it needs. |
-| Runtime | **Docker Engine** with Docker Compose v2 on Linux, **Docker Desktop**, or **Kubernetes** with containerd. |
-
-On Docker Desktop, the host Sounding shows is Docker's Linux virtual machine, not your computer. It has no temperature
-sensors.
-
-On Kubernetes, see [what Sounding doesn't see](../concepts/kubernetes.md#what-sounding-doesnt-see).
-
-Podman and other container platforms aren't supported yet.
-
-### Database
-
-**PostgreSQL 14 or later**, reachable from every monitored container and the dashboard. The setup guides start one for
-you; to use your own, see [set up the database](../operate/set-up-the-database.md).
-
-### Browser
-
-A current version of Chrome, Edge, Firefox, or Safari.
-
-### GPUs
-
-| To see | You need |
-|---|---|
-| The host's GPU cards | An **NVIDIA** GPU, its driver, and the **NVIDIA Container Toolkit**, with GPU access given to one container with Sounding. |
-| Each container's GPU use | CUDA programs started through Sounding's launcher. Graphics work (OpenGL, Vulkan) isn't measured per container. Profilers that use the same CUDA interface, such as NVIDIA Nsight, can't run at the same time. |
-
-See [monitor NVIDIA GPUs](../dashboard/monitor-gpus.md).
+If you're using the **Sounding dashboard**, it needs **PostgreSQL 14 or later** and a current browser. The setup guides
+include a database or show you how to connect to [one you already have](../operate/set-up-the-database.md). Agents
+sending directly to the dashboard must reach its OTLP port, `4318`. If you're sending only to your own tools, you
+need an OTLP destination but neither the Sounding dashboard nor its database.
 
 ### Optional access
 
-Most figures need no extra permissions. These features need more:
+Start with the access your container already has. If a figure you need is missing, use this table to find the
+specific access it requires.
 
-| Feature | Needs | See |
-|---|---|---|
-| The host's network | The host's `/proc` or `/sys` mounted read-only. | [Show the host's network, disks, and GPUs](../operate/show-host-network-disk-and-gpu.md) |
-| Other disks of the host | A folder of each disk mounted read-only. | [Show the host's network, disks, and GPUs](../operate/show-host-network-disk-and-gpu.md) |
-| Connections, requests, DNS, and packet captures | The `NET_RAW` capability, which Docker grants by default. | [Allow packet inspection and process details](../operate/allow-packet-inspection-and-process-details.md) |
-| Details of other users' processes | Running as `root`, with the `SYS_PTRACE` capability. | [Allow packet inspection and process details](../operate/allow-packet-inspection-and-process-details.md) |
+| What you want to see | What to set up |
+|---|---|
+| Host interfaces and other disks | [Read-only host mounts](../operate/show-host-network-disk-and-gpu.md) |
+| NVIDIA cards and CUDA activity | [GPU access](../dashboard/monitor-gpus.md) |
+| Decoded requests, DNS lookups, and packet captures | [`NET_RAW` for packet inspection](../operate/allow-packet-inspection-and-process-details.md#network-traffic) |
+| Details of other users' processes | [Root and `SYS_PTRACE`](../operate/allow-packet-inspection-and-process-details.md) |
 
-Without them, the rest of Sounding works, and the dashboard shows **Not available** where data is missing.
+Without that access, the rest of the agent works. **Not available** means Sounding couldn't read the figure,
+not that it measured zero.
+
+Once one container reports, [add more containers or hosts](monitor-containers-and-hosts.md).

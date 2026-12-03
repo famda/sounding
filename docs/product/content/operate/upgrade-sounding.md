@@ -13,7 +13,7 @@ with a tag prefix for each part:
 | Agent tag | Dashboard tag | Follows |
 |---|---|---|
 | `famda/sounding:agent-latest` | `famda/sounding:dashboard-latest` | The newest release. Pre-releases don't move it. |
-| `famda/sounding:agent-1.2.0` | `famda/sounding:dashboard-1.2.0` | Exactly this release. Pre-releases look like `1.3.0-rc.1` or `1.3.0-preview.1`. |
+| `famda/sounding:agent-2.0.0` | `famda/sounding:dashboard-2.0.0` | Exactly this release. Pre-releases look like `2.1.0-rc.1` or `2.1.0-preview.1`. |
 | `famda/sounding:agent-sha-1a2b3c4` | `famda/sounding:dashboard-sha-1a2b3c4` | One build of the source, by its short commit hash, including builds between releases. |
 
 The setup guides and demos use the `latest` tags. To choose when to upgrade, use the version tags, with the same
@@ -23,9 +23,8 @@ version and what changed.
 ## Upgrade
 
 Back up the database before upgrading. Upgrade the dashboard first: when it starts, it updates Sounding's tables for
-its version, keeping your history. Then upgrade the agents. Meanwhile, agents of the other version keep reporting the
-figures both versions have. If a release changes the tables in a way an agent can't write to, that agent holds its
-figures in memory, and its log says whether to upgrade the agent or the dashboard.
+its version, keeping your history. Then upgrade the agents. Only the dashboard touches the tables; the agents send
+their data to it. When a release needs the agents to change too, its release notes say so.
 
 ### With Docker Compose
 

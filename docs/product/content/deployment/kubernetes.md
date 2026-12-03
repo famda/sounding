@@ -1,138 +1,108 @@
 ---
 title: Set up Sounding on Kubernetes
-description: Deploy Sounding, add the agent to your application, and find your containers in the dashboard.
+description: Deploy Sounding on your cluster and get one of your workloads reporting live figures.
 ---
 
-Deploy Sounding, add the agent to your application, and find your containers in the dashboard. At the end, a workload
-of yours reports its CPU, memory, disk, network, and processes in the dashboard.
+Start with one workload and watch its replicas appear under the nodes that run them. The agent runs inside each
+container you choose to monitor, so you can begin with one service without changing the others. If you don't have
+a workload ready, [try the Kubernetes demo](../get-started/kubernetes-demo.md) instead.
 
-You'll deploy three parts:
+First deploy the dashboard and its database. After your workload reports, you can add a node agent if you also
+want to see the node's network interfaces, disks, or GPUs.
 
-- **Sounding itself:** the dashboard and, unless you bring your own, PostgreSQL, in a `sounding` namespace (step 1).
-- **The agent:** inside each container you monitor, built into its image or copied in when the pod starts (steps 2
-  and 3).
-- **The node agent, if you want it:** one pod per node, for the node's network, disks, and GPUs (step 5).
+**You need:** `kubectl` connected to a cluster with x86-64 or ARM64 Linux nodes using cgroup v2, and either a default
+StorageClass or your own PostgreSQL 14 or later. Run the commands from the unzipped sample folder. Choose bash with
+`openssl` or PowerShell where the commands differ.
 
-To see it working first, [try the Kubernetes demo](../get-started/kubernetes-demo.md). For how Sounding names your
-nodes and pods, see [Sounding on Kubernetes](../concepts/kubernetes.md).
-
-**You need:**
-
-- A cluster with **x86-64** or **ARM64** Linux nodes using **cgroup v2**, and `kubectl` connected to it.
-- PostgreSQL 14 or later: your own, or the one the sample runs, which needs a default StorageClass (step 1).
-- A shell: **bash** with `openssl`, or **PowerShell** (Windows PowerShell 5.1 or PowerShell 7). Where the commands
-  differ, choose yours above the commands.
-
-The manifests are in the sample. Download and unzip it, and run the commands on this page from its folder:
-
-{% download href="downloads/sounding-kubernetes.zip" title="Download Kubernetes sample (.zip)" description="Includes sounding.yaml, node-agent.yaml, and the demo's demo.yaml." /%}
+{% download href="downloads/sounding-kubernetes.zip" title="Download Kubernetes sample (.zip)" description="Includes sounding.yaml, node-agent.yaml, and demo.yaml." /%}
 
 ## 1. Deploy Sounding
 
-`sounding.yaml` creates the `sounding` namespace with the dashboard and PostgreSQL. The dashboard and every agent read
-the database's connection string from a secret named `sounding-agent`, which you create first.
-
-The manifest already follows common security and availability practices: non-root pods, two dashboard replicas,
-health checks, and NetworkPolicies. [Before production](#before-production) lists what it sets up, and the few
-decisions left to you.
+`sounding.yaml` creates the dashboard and bundled PostgreSQL in the `sounding` namespace. Only the dashboard uses
+the database connection string. Choose one database option before applying the manifest.
 
 ### With the bundled PostgreSQL
 
-The sample runs one PostgreSQL instance in a StatefulSet with a 5 GiB volume, without backups: use it to evaluate
-Sounding, and your own PostgreSQL in production. Your cluster needs a default StorageClass to provide the volume:
-`kubectl get storageclass` lists one marked `(default)`.
-
-Create the namespace, a database password, and the secret:
+Use this option to evaluate Sounding. It runs one PostgreSQL instance with a 5 GiB volume and no backups. Check for
+a default StorageClass with `kubectl get storageclass`. Then create the namespace and secrets:
 
 {% shell %}
 
 ```sh
 password=$(openssl rand -hex 16)
-connection="Host=db.sounding.svc.cluster.local;Database=sounding;Username=sounding;Password=$password"
 kubectl create namespace sounding --save-config
 kubectl -n sounding create secret generic sounding-db --from-literal=password=$password
-kubectl -n sounding create secret generic sounding-agent --from-literal=SOUNDING_CONNECTION_STRING="$connection"
+kubectl -n sounding create secret generic sounding-dashboard \
+  --from-literal=SOUNDING_CONNECTION_STRING="Host=db;Database=sounding;Username=sounding;Password=$password"
 ```
 
 ```powershell
 $bytes = New-Object byte[] 16
 [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
 $password = -join ($bytes | ForEach-Object { $_.ToString('x2') })
-$connection = "Host=db.sounding.svc.cluster.local;Database=sounding;Username=sounding;Password=$password"
 kubectl create namespace sounding --save-config
 kubectl -n sounding create secret generic sounding-db --from-literal=password=$password
-kubectl -n sounding create secret generic sounding-agent --from-literal=SOUNDING_CONNECTION_STRING="$connection"
+kubectl -n sounding create secret generic sounding-dashboard `
+  --from-literal=SOUNDING_CONNECTION_STRING="Host=db;Database=sounding;Username=sounding;Password=$password"
 ```
 
 {% /shell %}
 
 ### Or with your own PostgreSQL
 
-Prepare the database as in [set up the database](../operate/set-up-the-database.md). Then:
+[Prepare the database](../operate/set-up-the-database.md) and make sure the dashboard pods can reach it. Remove the
+three objects marked **Bundled PostgreSQL** from your copy of `sounding.yaml`: the `db` Service, StatefulSet, and
+NetworkPolicy. Create the namespace and secret using your connection string:
 
-1. Delete the three objects marked **Bundled PostgreSQL** from `sounding.yaml`: the `db` Service, StatefulSet, and
-   NetworkPolicy.
-2. Create the namespace and the secret, with your server's address, user, and password:
+{% shell %}
 
-   {% shell %}
+```sh
+connection="Host=postgres.example.com;Database=sounding;Username=sounding;Password=your-password;SSL Mode=VerifyFull"
+kubectl create namespace sounding --save-config
+kubectl -n sounding create secret generic sounding-dashboard --from-literal=SOUNDING_CONNECTION_STRING="$connection"
+```
 
-   ```sh
-   connection="Host=postgres.example.com;Database=sounding;Username=sounding;Password=your-password;SSL Mode=VerifyFull"
-   kubectl create namespace sounding --save-config
-   kubectl -n sounding create secret generic sounding-agent --from-literal=SOUNDING_CONNECTION_STRING="$connection"
-   ```
+```powershell
+$connection = "Host=postgres.example.com;Database=sounding;Username=sounding;Password=your-password;SSL Mode=VerifyFull"
+kubectl create namespace sounding --save-config
+kubectl -n sounding create secret generic sounding-dashboard --from-literal=SOUNDING_CONNECTION_STRING="$connection"
+```
 
-   ```powershell
-   $connection = "Host=postgres.example.com;Database=sounding;Username=sounding;Password=your-password;SSL Mode=VerifyFull"
-   kubectl create namespace sounding --save-config
-   kubectl -n sounding create secret generic sounding-agent --from-literal=SOUNDING_CONNECTION_STRING="$connection"
-   ```
-
-   {% /shell %}
-
-   See [protect the connection](../operate/set-up-the-database.md#protect-the-connection) for the `SSL Mode`.
+{% /shell %}
 
 ### Deploy
 
-```shell
+```sh
 kubectl apply -f sounding.yaml
 kubectl -n sounding rollout status deployment/dashboard
-kubectl -n sounding get pods
 ```
 
-Both `dashboard` pods and, with the bundled database, `db-0` show **Running**. If `db-0` stays **Pending**,
-`kubectl -n sounding get pvc` shows its volume **Pending** too: the cluster has no default StorageClass. Set one, or
-use your own PostgreSQL.
+Wait for the rollout to complete. If it doesn't, check `kubectl -n sounding get pods`. If `db-0` and its claim
+are **Pending**, check that the cluster has a default StorageClass that can provision the volume.
 
 ## 2. Add the agent to your workload
 
-Build the agent into an image you maintain. For an existing image, the init container below can supply the agent
-at startup if your cluster permits it. Under the restricted Pod Security Standard, use the image-build option.
+Choose one method. Under the [restricted Pod Security Standard](#pod-security-standards), build the agent into the image.
 
 ### Build it into the image
 
-Add the agent to your `Dockerfile` and start your application through it, as for
-[Docker Compose](docker-compose.md#1-add-the-agent-to-your-image):
+Add these lines to the final stage of your `Dockerfile`. Use your own existing command after `/opt/sounding/run`;
+see [how to preserve the original entrypoint and arguments](docker-compose.md#1-add-the-agent-to-your-image).
 
-```dockerfile title="Dockerfile"
+```dockerfile title="Dockerfile (final stage excerpt)"
 COPY --from=famda/sounding:agent-latest /opt/sounding /opt/sounding
 ENTRYPOINT ["/opt/sounding/run", "node", "server.js"]
 ```
 
-Build the image and push it to a registry your cluster pulls from:
-
-```shell
-docker build -t registry.example.com/my-app/web:1.5 .
-docker push registry.example.com/my-app/web:1.5
-```
+Build and push the image to a registry your cluster can pull from. Use that image in your Deployment in step 3.
 
 ### Or copy it in when the pod starts
 
-For an image you don't build, an init container copies the agent into a shared volume. Start the container through
-`/opt/sounding/run`, followed by the image's own entrypoint. Merge these lines into your Deployment's pod template;
-this is not a complete manifest:
+If you don't build the application image, an init container can copy the agent into a shared volume. Merge this
+fragment into the pod template; keep the application image's original entrypoint and arguments after the launcher.
+This example uses Redis. The copy runs as root to preserve permissions required by the network reader.
 
-```yaml title="deployment.yaml (excerpt)"
+```yaml title="deployment.yaml (pod spec excerpt)"
 spec:
   template:
     spec:
@@ -152,190 +122,118 @@ spec:
         - { name: sounding, emptyDir: {} }
 ```
 
-To find an image's entrypoint, run `docker inspect --format '{{json .Config.Entrypoint}}' redis:8.2`. The init
-container runs as root so that the copy keeps a permission Sounding's network reader needs; see
-[Pod Security Standards](#pod-security-standards).
-
 ## 3. Configure the agents and deploy
 
-The commands below use the namespace `my-app` and a container named `web`; use yours.
+The examples use the existing namespace `my-app` and a Deployment named `web`. Substitute your namespace, Deployment,
+and container names throughout.
 
-Each monitored container needs these settings:
+### Let the namespace reach the dashboard
 
-| Setting | Value |
-|---|---|
-| `SOUNDING_CONNECTION_STRING` | From the `sounding-agent` secret, in the workload's namespace. |
-| `SOUNDING_HOST_ID` | The node's name, from `spec.nodeName`. |
-| `SOUNDING_POD_NAMESPACE`, `SOUNDING_POD_NAME`, `SOUNDING_POD_UID` | The pod's namespace, name, and UID, from `metadata.namespace`, `metadata.name`, and `metadata.uid`. |
-| `SOUNDING_POD_CONTAINER` | The container's name, as in the pod spec. |
-| `SOUNDING_CLUSTER_NETWORKS` | Your cluster's pod and Service ranges. |
-| `SOUNDING_SAMPLE_HOST` | `false` if you add the node agent (step 5), which then reports the node. |
-
-### Copy the secret
-
-Copy the `sounding-agent` secret into the workload's namespace. With the bundled PostgreSQL, also label the namespace
-so its pods may connect to the database:
-
-{% shell %}
+The sample's NetworkPolicy allows pods in namespaces labelled `sounding-agents=true` to reach the dashboard on
+`4318`, not its web port. Label the workload namespace:
 
 ```sh
-encoded=$(kubectl -n sounding get secret sounding-agent -o jsonpath='{.data.SOUNDING_CONNECTION_STRING}')
-connection=$(echo "$encoded" | base64 -d)
-kubectl -n my-app create secret generic sounding-agent --from-literal=SOUNDING_CONNECTION_STRING="$connection"
 kubectl label namespace my-app sounding-agents=true
 ```
-
-```powershell
-$encoded = kubectl -n sounding get secret sounding-agent -o jsonpath='{.data.SOUNDING_CONNECTION_STRING}'
-$connection = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($encoded))
-kubectl -n my-app create secret generic sounding-agent --from-literal=SOUNDING_CONNECTION_STRING="$connection"
-kubectl label namespace my-app sounding-agents=true
-```
-
-{% /shell %}
 
 ### Set the cluster's ranges
 
-Find your cluster's pod and Service ranges. On clusters set up with kubeadm, including Docker Desktop's:
+Get the pod and Service CIDRs from your provider's console or cluster configuration. On clusters set up with kubeadm,
+including Docker Desktop's, look for `--cluster-cidr` and `--service-cluster-ip-range` in `kubectl cluster-info dump`.
+These ranges let Sounding distinguish cluster traffic from internet traffic.
 
-{% shell %}
-
-```sh
-kubectl cluster-info dump | grep -m 2 -oE -- '--(cluster-cidr|service-cluster-ip-range)=[^"]*'
-```
-
-```powershell
-kubectl cluster-info dump | Select-String -Pattern '--(cluster-cidr|service-cluster-ip-range)=[^"]*' | Select-Object -First 2 | ForEach-Object { $_.Matches.Value }
-```
-
-{% /shell %}
-
-On a managed cluster, your provider's console shows them. Put them in a ConfigMap for the namespace's agents, and
-apply it:
+Save this ConfigMap, substituting your CIDRs:
 
 ```yaml title="sounding-agent.yaml"
 apiVersion: v1
 kind: ConfigMap
 metadata: { name: sounding-agent, namespace: my-app }
 data:
+  SOUNDING_OTLP_ENDPOINT: http://dashboard.sounding:4318
   SOUNDING_CLUSTER_NETWORKS: "10.244.0.0/16,10.96.0.0/16"
 ```
 
-```shell
+If the agents send through a collector, follow the [collector setup](../operate/opentelemetry-tools.md#the-dashboard-and-your-tools)
+instead of pointing `SOUNDING_OTLP_ENDPOINT` at the dashboard. Use `http://dashboard.sounding:4318` for both
+the collector's Sounding exporter and the agents' `SOUNDING_DASHBOARD_URL` for captures. Apply the same
+namespace label to the collector's namespace.
+
+Apply the ConfigMap:
+
+```sh
 kubectl apply -f sounding-agent.yaml
 ```
 
 ### Add the settings and deploy
 
-Merge these lines into the container in your Deployment. `SOUNDING_POD_CONTAINER` repeats the container's `name`:
+Add the ConfigMap and Downward API settings to the monitored container. Set `SOUNDING_POD_CONTAINER` to that container's
+name in the pod spec. Keep the image, command, and mounts from the method you chose in step 2.
 
-```yaml title="deployment.yaml (excerpt)"
-      containers:
-        - name: web
-          image: registry.example.com/my-app/web:1.5
-          envFrom:
-            - secretRef: { name: sounding-agent }
-            - configMapRef: { name: sounding-agent }
-          env:
-            - { name: SOUNDING_HOST_ID, valueFrom: { fieldRef: { fieldPath: spec.nodeName } } }
-            - { name: SOUNDING_POD_NAMESPACE, valueFrom: { fieldRef: { fieldPath: metadata.namespace } } }
-            - { name: SOUNDING_POD_NAME, valueFrom: { fieldRef: { fieldPath: metadata.name } } }
-            - { name: SOUNDING_POD_UID, valueFrom: { fieldRef: { fieldPath: metadata.uid } } }
-            - { name: SOUNDING_POD_CONTAINER, value: web }
+```yaml title="deployment.yaml (container excerpt)"
+envFrom: [{ configMapRef: { name: sounding-agent } }]
+env:
+  - { name: SOUNDING_HOST_ID, valueFrom: { fieldRef: { fieldPath: spec.nodeName } } }
+  - { name: SOUNDING_POD_NAMESPACE, valueFrom: { fieldRef: { fieldPath: metadata.namespace } } }
+  - { name: SOUNDING_POD_NAME, valueFrom: { fieldRef: { fieldPath: metadata.name } } }
+  - { name: SOUNDING_POD_UID, valueFrom: { fieldRef: { fieldPath: metadata.uid } } }
+  - { name: SOUNDING_POD_CONTAINER, value: web }
 ```
 
-Deploy it and wait until it's running:
-
-```shell
-kubectl apply -f deployment.yaml
+```sh
+kubectl -n my-app apply -f deployment.yaml
 kubectl -n my-app rollout status deployment/web
 ```
 
-If two containers of the same pod have the agent, set `SOUNDING_SAMPLE_NETWORK=false` on all of them but one: they
-share the pod's network, which should be counted once. The one left on shows the whole pod's traffic. It can name the
-other containers' processes only if the pod shares its process namespace (`shareProcessNamespace: true`).
+For pods with multiple monitored containers, set `SOUNDING_SAMPLE_NETWORK=false` on all but one so the shared network
+isn't counted twice. See [sampling settings](../reference/configuration.md#sampling-and-history).
 
 ## 4. Open the dashboard and check
 
-The dashboard has no sign-in. Open it from your computer with:
-
-```shell
+```sh
 kubectl -n sounding port-forward svc/dashboard 8080:8080
 ```
 
-Keep it running and go to <http://localhost:8080>. Within a few seconds:
-
-- **Hosts** lists your nodes by name.
-- Press **/** to list the containers: `my-app/web` appears, once per replica.
-- Its **Events** show **Started**, and no `identity` warning. A warning there names the settings from step 3 that are
-  missing.
-
-`sounding.yaml` includes a NetworkPolicy meant to keep other pods from calling the dashboard. A cluster accepts the
-policy whether or not it enforces it: that takes a network plugin that supports NetworkPolicies. Check yours from
-another namespace:
-
-{% shell %}
-
-```sh
-kubectl -n my-app run policy-check --rm -i --restart=Never --image=busybox:1.37 -- \
-  sh -c 'wget -q -T 5 -O /dev/null http://dashboard.sounding:8080/ && echo reachable || echo blocked'
-```
-
-```powershell
-kubectl -n my-app run policy-check --rm -i --restart=Never --image=busybox:1.37 -- `
-  sh -c 'wget -q -T 5 -O /dev/null http://dashboard.sounding:8080/ && echo reachable || echo blocked'
-```
-
-{% /shell %}
-
-**blocked** means the policy is enforced for pods. Traffic from the nodes themselves can still reach the dashboard. If
-it prints **reachable**, anyone who can run a pod can read the dashboard: put it behind authentication instead. See
-[security](#security).
+Open [http://localhost:8080](http://localhost:8080) and find `my-app/web` under the nodes running its replicas.
+Each replica has its own figures even though it has the same display name. Open one and check that **CPU** has
+live figures and **Events** shows **Started** with no `identity` warning.
+If nothing appears, see [troubleshoot a missing container](../troubleshooting/troubleshoot.md#my-container-doesnt-appear).
 
 ## 5. Add the node agent (optional)
 
-Without it, a host's network and GPUs show **Not available**, and its disks are limited to the one your containers run
-from. The node agent reads the node's `/proc`, `/sys`, and disk, so it runs in a namespace of its own,
-`sounding-node`, that allows that. See [the parts](../concepts/kubernetes.md#the-parts).
+To see node network interfaces, more disks, or GPUs, deploy the node agent. It runs with read-only mounts of each
+node's `/proc`, `/sys`, and disk, in its own privileged namespace.
 
-1. Copy the `sounding-agent` secret into `sounding-node`, as in [step 3](#copy-the-secret) with `-n sounding-node`, then deploy:
+```sh
+kubectl apply -f node-agent.yaml
+```
 
-   ```shell
-   kubectl apply -f node-agent.yaml
-   ```
-
-2. Add `SOUNDING_SAMPLE_HOST: "false"` to the `sounding-agent` ConfigMap of each workload namespace, apply it, and
-   restart the workloads: `kubectl -n my-app rollout restart deployment/web`.
-
-To show the nodes' NVIDIA GPUs, see [monitor GPUs on Kubernetes](../dashboard/monitor-gpus.md#on-kubernetes).
+After it starts, set `SOUNDING_SAMPLE_HOST: "false"` in the `sounding-agent` ConfigMap in each workload namespace.
+Apply the ConfigMap and restart the workloads, for example `kubectl -n my-app rollout restart deployment/web`.
+For GPU access, see [monitor GPUs on Kubernetes](../dashboard/monitor-gpus.md#on-kubernetes).
 
 ## Security
 
-> [!NOTE]
-> The guidance below is a starting point for a typical cluster, not a rule set. Your organization's security policies
-> and your own assessment of the risks come first: adapt it to fit them.
-
-Two things need protecting. Anyone who can reach the dashboard can read your monitoring data and start packet
-captures, and anyone with the connection string can write to Sounding's database.
-
 ### Dashboard access
 
-The dashboard has no sign-in. Its [REST API](../reference/api.md) and the
-[MCP server](../ai-assistants/connect-an-ai-assistant.md) use the same port, so whatever protects the dashboard
-protects them too. Choose how people reach it:
+The dashboard has no sign-in. Keep using `kubectl port-forward` for administrator access. For team access, put
+the web endpoint behind TLS and authentication and allow only the proxy to reach `8080`. Don't publish the OTLP
+port to users. See [secure Sounding](../operate/secure-sounding.md).
 
-- **Administrators only:** keep the NetworkPolicy from `sounding.yaml` and open the dashboard with
-  `kubectl port-forward`. Only people allowed to create `pods/portforward` in `sounding` can then reach it, so grant
-  that permission sparingly.
-- **A team:** publish it through an ingress with TLS and an authenticating proxy.
-  [OAuth2 Proxy](https://oauth2-proxy.github.io/oauth2-proxy/) is a good fit: it signs people in with your identity
-  provider, such as Microsoft Entra ID, Google, GitHub, or Keycloak, before any request reaches the dashboard. AI
-  assistants then connect through the proxy too.
-- **Not directly:** never give the dashboard Service a public `LoadBalancer` or `NodePort` without authentication in
-  front of it.
+### Check the NetworkPolicy
 
-The NetworkPolicy in `sounding.yaml` blocks every pod, the proxy included. When you publish the dashboard, let only the
-proxy through. For a proxy in the `ingress-nginx` namespace, add this to `sounding.yaml`:
+NetworkPolicies only work if your cluster's network plugin enforces them. After verifying the dashboard works
+via port-forward and the workload reports, run this check from the labelled workload namespace:
+
+```sh
+kubectl -n my-app run policy-check --rm -i --restart=Never --image=busybox:1.37 -- sh -c 'wget -q -T 5 -O /dev/null http://dashboard.sounding:8080/ && echo reachable || echo blocked'
+```
+
+Expect **blocked** for the web port. If you see **reachable**, check policy enforcement before relying on
+the sample's isolation. This checks access from the pod, not from cluster nodes.
+
+If exposing the web endpoint through an authenticating proxy, add an ingress policy for that proxy. This example
+assumes a proxy in the `ingress-nginx` namespace with pods labelled `app.kubernetes.io/component: controller`;
+check the labels on your proxy's pods and adjust the selector.
 
 ```yaml title="sounding.yaml (addition)"
 apiVersion: networking.k8s.io/v1
@@ -345,92 +243,43 @@ spec:
   podSelector: { matchLabels: { app: dashboard } }
   policyTypes: [Ingress]
   ingress:
-    - from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: ingress-nginx } } }]
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: ingress-nginx } }
+          podSelector: { matchLabels: { app.kubernetes.io/component: controller } }
       ports: [{ port: 8080 }]
 ```
 
-### Database and connection string
+### OTLP port, database, and connection string
 
-- **Who can connect:** with the bundled PostgreSQL, its NetworkPolicy admits only the dashboard and pods in namespaces
-  labelled `sounding-agents=true`. With your own PostgreSQL, allow only your cluster's addresses in its firewall, and
-  require TLS with `SSL Mode=VerifyFull`.
-- **Who can read the secret:** the `sounding-agent` secret holds the full connection string, password included, in
-  every namespace you copy it to. Limit who can read secrets in those namespaces.
-- **How it's managed:** in production, keep the connection string in your secret store and sync it into each namespace,
-  for example with [External Secrets Operator](https://external-secrets.io), instead of creating the secrets by hand.
+Label only namespaces that need to send data, as in [step 3](#let-the-namespace-reach-the-dashboard). Limit database
+access to the dashboard and administrators, and keep the connection string in your secret store.
 
 ### Pod Security Standards
 
-| Namespace standard | What Sounding shows |
+Keep the policy your workload already uses unless you need data it doesn't allow. Even without packet
+inspection, Sounding can still show connections and traffic totals.
+
+| Namespace policy | What changes for Sounding |
 |---|---|
-| **restricted** | Everything except packet details: no requests, DNS lookups, or packet captures. Connections and traffic totals remain. Build the agent into the image: the init container above runs as root, which restricted doesn't allow. |
-| **baseline** | Everything, including packet details, which need the `NET_RAW` capability that baseline allows. |
-| **privileged** | Everything. Only the node agent needs it. |
+| **Restricted** | Build the agent into the image; no root init container or packet inspection. |
+| **Baseline** | Packet inspection can work when the runtime leaves `NET_RAW` available. |
+| **Privileged** | The optional node agent needs this so it can read node resources. |
 
-The `sounding` namespace itself enforces restricted. Keep restricted for your workloads where its limits are
-acceptable. See [allow packet inspection](../operate/allow-packet-inspection-and-process-details.md#network-traffic).
-
-The node agent runs as root with read-only access to each node's `/proc`, `/sys`, and disk, in the privileged
-`sounding-node` namespace. Allow only cluster administrators to create pods there.
-
-For what Sounding collects and why it can be sensitive, see [secure Sounding](../operate/secure-sounding.md).
+[Packet inspection](../operate/allow-packet-inspection-and-process-details.md#network-traffic) adds decoded
+requests, DNS lookups, and captures. If you run the node agent, keep its namespace separate and restrict who
+can create pods there rather than relaxing policy for the whole application.
 
 ## Before production
 
-The sample runs as it is, and already covers the groundwork. A few decisions are yours before you rely on it.
+The sample includes two dashboard replicas with health probes and resource requests, but its bundled PostgreSQL
+instance is for evaluation. For production, use a database you back up and size for your fleet. As you add
+workloads, watch resource use on both the dashboard and the database.
 
-### Already in the sample
-
-`sounding.yaml` takes care of the groundwork:
-
-- Every pod runs as a non-root user, with a read-only root filesystem, no added capabilities, and no Kubernetes API
-  token. The `sounding` namespace enforces this with the restricted Pod Security Standard.
-- Two dashboard replicas, spread across nodes, keep it answering while a node is drained or the dashboard is updated.
-- Health checks send traffic only to a dashboard that is reading the database, and restart one that stops answering.
-- Requests and limits suit a small cluster. There are no CPU limits, so a busy moment slows down rather than being
-  throttled.
-- NetworkPolicies keep every pod away from the dashboard, and all but the dashboard and labelled namespaces away from
-  the bundled database.
-
-### Decide before you rely on it
-
-- **Database:** use a managed or replicated PostgreSQL that you back up, instead of the bundled single instance, and
-  size its storage for your fleet. See [limits and capacity](../concepts/limits-and-capacity.md).
-- **Image versions:** pin a version, such as `dashboard-1.2.0` and `agent-1.2.0`, instead of the `-latest` tags, and set
-  `imagePullPolicy: IfNotPresent`, so you choose when to upgrade. See
-  [choose an image tag](../operate/upgrade-sounding.md#choose-an-image-tag).
-- **Access:** choose how people reach the dashboard, as in [dashboard access](#dashboard-access), and run the
-  [NetworkPolicy check](#4-open-the-dashboard-and-check) to confirm your cluster enforces the policies.
-- **Secrets:** keep the connection string in your secret store, as in
-  [database and connection string](#database-and-connection-string).
-- **Resources:** the dashboard and database work harder with more containers, a longer history, and more people
-  watching. Check their usage with `kubectl top pods -n sounding` and raise the requests and limits as you grow.
-
-## If something doesn't work
-
-Start with the agent's own messages. They say whether it started, and why it can't reach the database:
-
-```shell
-kubectl -n my-app logs <pod> -c web
-```
-
-For more detail, set `SOUNDING_LOGGING__LOGLEVEL__DEFAULT=Information` on the container and restart the workload with
-`kubectl -n my-app rollout restart deployment/web`. Then check the usual causes:
-
-- **`CreateContainerConfigError` on a pod**: its namespace is missing the `sounding-agent` secret or ConfigMap.
-  `kubectl -n my-app describe pod <pod>` names which one.
-- **Your container doesn't appear**: with the bundled PostgreSQL, its namespace needs the `sounding-agents=true`
-  label, as in [step 3](#copy-the-secret).
-- **An `identity` warning in the container's events**: add the missing settings from step 3. Until then, a restart
-  can start a new history.
-- **Packet capture off on the Network page**: the namespace's Pod Security Standard doesn't allow packet details. See
-  [Pod Security Standards](#pod-security-standards).
-- **`db-0` stays Pending**: the cluster has no default StorageClass. Set one, or use your own PostgreSQL.
-- **A dashboard pod isn't Ready**: it can't read the database. `kubectl -n sounding logs deployment/dashboard` says
-  why.
+[Pin matching agent and dashboard versions](../operate/upgrade-sounding.md#choose-an-image-tag) so you decide when
+to update. Before opening the dashboard to a team, confirm that your cluster enforces the NetworkPolicy and
+that users reach the dashboard only through your chosen access point.
 
 ## Next steps
 
-- [Sounding on Kubernetes](../concepts/kubernetes.md): names, history, and what Sounding can't see
-- [Upgrade Sounding](../operate/upgrade-sounding.md#on-kubernetes) and [remove Sounding](../operate/remove-sounding.md#on-kubernetes)
-- [Configuration settings](../reference/configuration.md)
+- [Sounding on Kubernetes](../concepts/kubernetes.md)
+- [Upgrade Sounding](../operate/upgrade-sounding.md#on-kubernetes) or [remove it](../operate/remove-sounding.md#on-kubernetes)

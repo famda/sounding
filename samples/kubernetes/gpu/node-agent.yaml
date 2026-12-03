@@ -18,8 +18,8 @@ spec:
             requests: { cpu: 50m, memory: 64Mi }
             limits: { memory: 256Mi }
           securityContext: { privileged: true, runAsUser: 0 }
-          envFrom: [{ secretRef: { name: sounding-agent } }]
           env:
+            - { name: SOUNDING_OTLP_ENDPOINT, value: http://dashboard.sounding:4318 }
             - { name: SOUNDING_HOST_ID, valueFrom: { fieldRef: { fieldPath: spec.nodeName } } }
             - { name: SOUNDING_POD_NAMESPACE, valueFrom: { fieldRef: { fieldPath: metadata.namespace } } }
             - { name: SOUNDING_POD_NAME, valueFrom: { fieldRef: { fieldPath: metadata.name } } }

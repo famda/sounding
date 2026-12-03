@@ -2,19 +2,15 @@ using System.Security.Cryptography;
 using System.Text;
 using Npgsql;
 
-namespace Sounding.Shared;
+namespace Sounding.Dashboard.Data;
 
 // One step of the schema. Never edit a released migration: its checksum is recorded when it is applied, and a
-// database whose recorded steps differ from the dashboard's refuses to start. AgentsFrom is the oldest schema version
-// an agent may be built for once this step is applied: raise it only for a change older agents can't write to.
+// database whose recorded steps differ from the dashboard's refuses to start. AgentsFrom is recorded for 1.x agents,
+// which wrote to the database themselves and stop at a version they are too old for.
 public sealed record SchemaMigration(int Version, string Name, string Sql, int AgentsFrom = 1)
 {
     public string Checksum { get; } = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Sql.ReplaceLineEndings("\n"))));
 }
-
-public enum SchemaState { Missing, Ready, AgentTooOld, DatabaseTooOld }
-
-public readonly record struct SchemaStatus(SchemaState State, int Version);
 
 // A database the dashboard must not run against: its schema is newer, was changed outside the migrations, or
 // holds tables Sounding didn't create.
@@ -22,14 +18,9 @@ public sealed class SchemaException(string message) : Exception(message);
 
 public static class DatabaseSchema
 {
-    public static bool IsMissing(Exception exception) => exception is PostgresException
-    {
-        SqlState: PostgresErrorCodes.UndefinedTable or PostgresErrorCodes.UndefinedColumn or PostgresErrorCodes.InvalidSchemaName,
-    };
-
     public const string NotifyChannel = "sounding_samples";
 
-    // The dashboard asks an agent for a packet capture: the payload is the container id.
+    // A packet capture was requested: the payload is the container id, for the dashboard its agent is waiting on.
     public const string CaptureChannel = "sounding_captures";
 
     // Durable deadlines also recover requests whose agent or notification disappeared.
@@ -43,15 +34,22 @@ public static class DatabaseSchema
     // Sample tables are partitioned by the hour of ts: retention drops whole partitions instead of deleting rows.
     public static readonly string[] PartitionedTables = ["host_samples", "container_samples", "process_samples"];
 
-    // The oldest schema version this agent writes to: version 1 has every table it uses, and the columns added since
-    // are written only where the database has them (SampleColumn.Since).
-    public const int AgentMinimum = 1;
-
     private const long MigrationLockKey = 0x536F_756E_6469_6E67;
 
     public static readonly SchemaMigration[] Migrations =
     [
         new(1, "Hosts, containers, samples, events and captures", Initial()),
+        // 1.x agents write to the database themselves, and stop at this version: agents send ticks to the dashboard.
+        new(2, "Whether a container can capture; each event stored once", """
+            alter table containers add column can_capture boolean not null default false;
+
+            -- A tick can arrive twice (a retry after a lost reply): its events are stored once.
+            delete from events a using events b
+            where a.ctid < b.ctid and a.host_id = b.host_id and a.ts = b.ts and a.kind = b.kind and a.message = b.message
+              and a.container_id is not distinct from b.container_id;
+            drop index events_host_ts;
+            create unique index events_once on events (host_id, ts, kind, hashtextextended(message, 0), coalesce(container_id, ''));
+            """, AgentsFrom: 2),
     ];
 
     public static int Version => Migrations[^1].Version;
@@ -188,7 +186,7 @@ public static class DatabaseSchema
         string.Join(",\n            ", columns.Where(c => c.Since == version).Select(c => $"{c.Column,-23} double precision"));
 
     // Brings the database to this build's schema, under a lock so that dashboard replicas starting together migrate
-    // it once. Only the dashboard (and the documentation's demo seeder) calls this: agents never change the schema.
+    // it once. Only the dashboard (and the documentation's demo seeder) calls this.
     public static async Task MigrateAsync(NpgsqlDataSource dataSource, CancellationToken cancellationToken)
     {
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
@@ -264,60 +262,4 @@ public static class DatabaseSchema
 
         await transaction.CommitAsync(cancellationToken);
     }
-
-    // Whether an agent of this build can write to the database, and the schema version it writes to.
-    // Asked once per connection, and every tick while the schema is missing: so without an error each time.
-    public static async Task<SchemaStatus> CheckAsync(NpgsqlConnection connection, CancellationToken cancellationToken)
-    {
-        await using (var exists = new NpgsqlCommand("select to_regclass('schema_migrations') is not null", connection))
-        {
-            if (await exists.ExecuteScalarAsync(cancellationToken) is not true) return new SchemaStatus(SchemaState.Missing, 0);
-        }
-
-        await using var command = new NpgsqlCommand("select max(version), max(agents_from) from schema_migrations", connection);
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        await reader.ReadAsync(cancellationToken);
-        if (reader.IsDBNull(0)) return new SchemaStatus(SchemaState.Missing, 0);
-        var version = reader.GetInt32(0);
-        return version < AgentMinimum ? new SchemaStatus(SchemaState.DatabaseTooOld, version)
-            : Version < reader.GetInt32(1) ? new SchemaStatus(SchemaState.AgentTooOld, version)
-            : new SchemaStatus(SchemaState.Ready, Math.Min(version, Version));
-    }
-
-    // What an agent needs when it connects as its own restricted role: it writes its samples, keeps its host's and
-    // container's rows current and claims captures, but can't change the schema or delete anything. Partitions are
-    // reached through their parent table, whose privileges are the ones checked.
-    private static readonly (string Privileges, string[] Tables)[] AgentPrivileges =
-    [
-        ("select", ["schema_migrations"]),
-        ("select, insert, update", ["hosts", "containers", "host_parts"]),
-        ("select, insert", ["host_samples", "container_samples", "process_samples"]),
-        ("insert", ["events"]),
-        ("select, update", ["captures"]),
-    ];
-
-    public static async Task GrantAgentAsync(NpgsqlDataSource dataSource, string role, CancellationToken cancellationToken)
-    {
-        string schema;
-        await using (var current = dataSource.CreateCommand("select current_schema()"))
-        {
-            schema = (string)(await current.ExecuteScalarAsync(cancellationToken))!;
-        }
-
-        // Under the migration lock: PostgreSQL fails concurrent grants on one object ("tuple concurrently updated").
-        var grantee = Identifier(role);
-        var sql = new StringBuilder("begin;\nselect pg_advisory_xact_lock(").Append(MigrationLockKey).Append(");\n")
-            .Append("grant usage on schema ").Append(Identifier(schema)).Append(" to ").Append(grantee).Append(";\n");
-        foreach (var (privileges, tables) in AgentPrivileges)
-        {
-            sql.Append("grant ").Append(privileges).Append(" on ").AppendJoin(", ", tables).Append(" to ").Append(grantee).Append(";\n");
-        }
-
-        sql.Append("commit;");
-
-        await using var command = dataSource.CreateCommand(sql.ToString());
-        await command.ExecuteNonQueryAsync(cancellationToken);
-    }
-
-    private static string Identifier(string name) => "\"" + name.Replace("\"", "\"\"") + "\"";
 }

@@ -18,13 +18,31 @@ The dashboard has no built-in sign-in. Anyone who can reach it can view monitori
   publish it through an authenticating proxy. See [security on Kubernetes](../deployment/kubernetes.md#security). The
   policy only works where the cluster enforces NetworkPolicies; check that yours does.
 
+## Protect the OTLP port
+
+Agents send their data to the dashboard's port `4318`, and ask it there for packet captures. The dashboard doesn't check
+who sends: anyone who can reach that port can add data to the dashboard.
+
+- **Open it only to the agents** and the collectors that send to the dashboard. Publish it on a network only they reach.
+- **For encryption or keys,** put it behind a proxy or an OpenTelemetry Collector that terminates TLS and checks a
+  header. The agent sends the headers and certificates you set; see [where the agent sends its data](../reference/configuration.md#destination).
+- **On Kubernetes,** the sample's NetworkPolicy admits only namespaces labelled `sounding-agents=true`, on port `4318`
+  only. See [security on Kubernetes](../deployment/kubernetes.md#security).
+
 ## Protect the database
 
-- Allow only the agents, the dashboard, and your administrators to connect, with strong credentials and firewall rules.
-- Give the agents a user of their own that can't delete data or change tables: every monitored container holds its
-  connection string. See [give the agents their own user](set-up-the-database.md#give-the-agents-their-own-user).
-- Keep connection strings out of source code and screenshots.
+- Only the dashboard connects to the database. Allow only the dashboard and your administrators to connect, with strong
+  credentials and firewall rules.
+- Keep the connection string out of source code and screenshots.
 - Require encryption: see [protect the connection](set-up-the-database.md#protect-the-connection).
+
+## Send Sounding's data to other tools
+
+Anything you send to another tool leaves the scope of the dashboard's retention and access. The per-second samples
+(`sounding.tick` log records) carry everything in [what Sounding collects](#know-what-sounding-collects), command lines
+and addresses included; the events can include your applications' recent output. Filter the samples out of
+every destination except the dashboard, as in
+[use Sounding with your OpenTelemetry tools](opentelemetry-tools.md#the-dashboard-and-your-tools).
 
 ## Know what Sounding collects
 

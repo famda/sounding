@@ -9,11 +9,11 @@ public sealed class ProcessSampler(IOptions<AgentOptions> options)
 {
     private const double TicksPerSecond = 100;
 
-    private const int MaxProcesses = 100;
+    internal const int MaxProcesses = 100;
 
     // Threads are listed for the busiest processes only: one read per thread.
-    private const int ThreadedProcesses = 3;
-    private const int HotThreadsListed = 5;
+    internal const int ThreadedProcesses = 3;
+    internal const int HotThreadsListed = 5;
 
     // What Docker grants every container; anything beyond is shown.
     private const ulong DockerCapabilities = 0xA80425FB;

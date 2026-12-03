@@ -37,6 +37,10 @@ Captures follow the database's [history retention and cleanup](../concepts/sampl
 
 - **The buttons are unavailable, and the panel says Not available:** Sounding can't read this container's traffic. See
   [allow packet inspection and process details](../operate/allow-packet-inspection-and-process-details.md).
+- **The panel says its agent can't reach the dashboard for captures:** the agent asks the dashboard for captures on
+  its OTLP port. When the agent sends its data through a collector, or over gRPC, set `SOUNDING_DASHBOARD_URL` on it
+  to the dashboard's OTLP port, such as `http://sounding-dashboard:4318`. See
+  [where the agent sends its data](../reference/configuration.md#destination).
 - **The capture shows failed:** the container stopped, or didn't start the capture within 2 minutes. Check that it's
   running, and select **Capture** again.
 

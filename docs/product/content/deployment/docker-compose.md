@@ -1,86 +1,50 @@
 ---
 title: Set up Sounding with Docker Compose
-description: Bring your first application into Sounding, open its live figures, and make your first check.
+description: Get your first Compose service reporting live figures in the Sounding dashboard.
 ---
 
-Copy the agent into your service’s image, start its existing command through the Sounding launcher, and point the
-agent at PostgreSQL. This example runs the database and dashboard alongside your service. Additional services can
-use the same database and dashboard.
+Pick one service you know well. If a web server is getting slow, for example, start with that server: send it a
+request and watch what happens to its CPU and memory. You don't need to instrument the whole stack to get a useful
+first look.
 
-There is no host agent to install, no sidecar to deploy, and no Docker socket to mount.
-
-**Just exploring?** [Try the Docker demo](../get-started/docker-demo.md) for a ready-made application instead.
-
-**You need:**
-
-- An application that already builds and runs in Docker Compose.
-- Docker Compose v2 and x86-64 or ARM64 Linux containers, on Linux or Docker Desktop. See
-  [requirements](../get-started/getting-started.md#requirements).
+Start with an application that already runs in Compose. You'll add the agent to its image and run the dashboard
+on the same Compose network. Check the [requirements](../get-started/getting-started.md#requirements), or
+[try the Docker demo](../get-started/docker-demo.md) if you don't want to change an application yet.
 
 ## 1. Add the agent to your image
 
-Copy `/opt/sounding` into your `Dockerfile` and start your application through `/opt/sounding/run`. Keep your
-existing build steps and dependencies; the examples below show where Sounding fits, not a replacement application.
+Copy the agent into the final stage of your `Dockerfile`. If your image starts with a `CMD` and no `ENTRYPOINT`,
+add the launcher and keep the existing command:
 
-**If your Dockerfile uses `CMD`** (without an `ENTRYPOINT`), add `ENTRYPOINT ["/opt/sounding/run"]` above it:
-
-```dockerfile title="Dockerfile"
-FROM node:22-alpine
-WORKDIR /app
-COPY . .
+```dockerfile title="Dockerfile (final stage excerpt)"
 COPY --from=famda/sounding:agent-latest /opt/sounding /opt/sounding
 ENTRYPOINT ["/opt/sounding/run"]
 CMD ["node", "server.js"]
 ```
 
-**If your Dockerfile already sets `ENTRYPOINT`**, put `"/opt/sounding/run"` at the start of the list. For example, if it
-currently starts `dotnet MyApp.dll`, keep your existing build stages and runtime instructions, and end the runtime
-stage with:
+If you already have an `ENTRYPOINT`, put `"/opt/sounding/run"` at the start of its list and keep the original
+arguments and `CMD`. For an inherited entrypoint, inspect the base image first, for example:
 
-```dockerfile title="Dockerfile"
-COPY --from=famda/sounding:agent-latest /opt/sounding /opt/sounding
-ENTRYPOINT ["/opt/sounding/run", "dotnet", "MyApp.dll"]
+```sh
+docker pull redis:8.2
+docker inspect --format '{{json .Config.Entrypoint}} {{json .Config.Cmd}}' redis:8.2
 ```
-
-> [!TIP]
-> Wrapping a third-party image (such as `redis` or `nginx`) whose entrypoint isn't in your `Dockerfile`? Pull and
-> inspect it first:
->
-> ```sh
-> docker pull redis:8.2
-> ```
->
-> ```sh
-> docker inspect --format '{{json .Config.Entrypoint}} {{json .Config.Cmd}}' redis:8.2
-> ```
->
-> Put `/opt/sounding/run` before the original entrypoint, and keep the original `CMD`. This preserves the image's
-> startup script as well as the application it starts.
-
-Your application keeps its user, arguments, signals, exit code, and logs—and keeps running normally even if the
-database is unreachable.
 
 ## 2. Connect your application and start the dashboard
 
-Add a database password to `.env` next to your `compose.yaml` (use letters and numbers, and keep `.env` out of version
-control):
+In `.env` next to `compose.yaml`, set `SOUNDING_DB_PASSWORD=replacewithastrongpassword` to your own password
+using letters and numbers. Keep `.env` out of version control.
 
-```dotenv title=".env"
-SOUNDING_DB_PASSWORD=replacewithastrongpassword
-```
-
-In `compose.yaml`, define the connection string once in `x-sounding` and pass it to your service with
-`<<: *sounding` (replace `your-app` with your service name, keeping its existing settings). Then add the `dashboard`
-and `db` services:
+Merge the following into `compose.yaml`. Replace `your-app` with your service name and keep its existing settings.
+If it uses custom networks, also attach it to `default` so it can reach `dashboard`.
 
 ```yaml title="compose.yaml"
 x-sounding: &sounding
-  SOUNDING_CONNECTION_STRING: "Host=db;Database=sounding;Username=sounding;Password=${SOUNDING_DB_PASSWORD}"
+  SOUNDING_OTLP_ENDPOINT: http://dashboard:4318
 
 services:
   your-app:
     build: .
-    # Keep your existing ports, volumes, and other settings.
     environment:
       <<: *sounding
       SOUNDING_HOST_DISPLAY_NAME: my-host
@@ -89,7 +53,7 @@ services:
     image: famda/sounding:dashboard-latest
     ports: ["127.0.0.1:8080:8080"]
     environment:
-      <<: *sounding
+      SOUNDING_CONNECTION_STRING: "Host=db;Database=sounding;Username=sounding;Password=${SOUNDING_DB_PASSWORD}"
     depends_on:
       db:
         condition: service_healthy
@@ -100,7 +64,7 @@ services:
     environment:
       POSTGRES_DB: sounding
       POSTGRES_USER: sounding
-      POSTGRES_PASSWORD: ${SOUNDING_DB_PASSWORD}
+      POSTGRES_PASSWORD: ${SOUNDING_DB_PASSWORD:?set SOUNDING_DB_PASSWORD in .env}
     volumes:
       - sounding-db:/var/lib/postgresql
     healthcheck:
@@ -114,56 +78,32 @@ volumes:
   sounding-db:
 ```
 
-`SOUNDING_HOST_DISPLAY_NAME` sets the readable name shown for this machine. If `your-app` defines custom `networks`,
-include `default` or attach `db` to the same network so the agent can reach it.
-
-> [!TIP]
-> **Already have PostgreSQL?** Skip the `db` service and `sounding-db` volume, and remove the dashboard's
-> `depends_on` block. Set `SOUNDING_CONNECTION_STRING` in `x-sounding` to your database's connection string; every
-> service that uses `<<: *sounding` picks it up. The dashboard creates Sounding's tables when it first starts. Inside a
-> container, `localhost` is the container itself, so use a reachable host name. See
-> [set up the database](../operate/set-up-the-database.md).
+The dashboard has no sign-in. This example keeps the web port on loopback and leaves port `4318` inside the Compose
+network. See [secure Sounding](../operate/secure-sounding.md) before opening either port to other machines.
 
 ## 3. Build and open the dashboard
-
-Start your stack:
 
 ```sh
 docker compose up -d --build
 ```
 
-Open <http://localhost:8080>. Your host and container appear within a few seconds; with a single host, the dashboard
-opens it directly.
+Open [http://localhost:8080](http://localhost:8080) and select your container under **my-host**. Open **CPU** or
+**Memory**, choose **1m**, and watch a few samples arrive. Then send a request or run a small job. Even if the
+change is too small to see, the chart should keep updating. If the container doesn't appear, see
+[troubleshooting](../troubleshooting/troubleshoot.md#my-container-doesnt-appear).
 
-**Check that it is working:**
+## Connect existing infrastructure
 
-1. Find the host named **my-host**, as set in the Compose example.
-2. Select your container and look for live CPU and memory figures.
-3. Check that the header says **Live**. Wait a few seconds for the charts to build up.
+If you already run PostgreSQL, remove the `db` service, `sounding-db` volume, and dashboard `depends_on` block.
+Set `SOUNDING_CONNECTION_STRING` on the dashboard as described in [set up the database](../operate/set-up-the-database.md).
+The agent still reports to the dashboard, regardless of where PostgreSQL runs.
 
-On Docker Desktop, the host is Docker's Linux virtual machine, not your Windows or macOS machine.
-
-### Make your first check
-
-Use the application as you normally would: send a request or run a small job. Open the container's **CPU** or
-**Memory** page, choose **1m**, and hover over the chart to see its figures at that moment.
-
-You now have a starting point for a real question: is memory growing, is the container reaching a CPU limit, or
-which process is busy? [Find your way around the dashboard](../dashboard/find-your-way-around.md) explains how to
-follow those clues.
-
-If your container doesn't appear, start with
-[My container doesn't appear](../troubleshooting/troubleshoot.md#my-container-doesnt-appear). If it appears but a
-chart says **Not available**, check [what needs extra access](../get-started/getting-started.md#optional-access);
-missing data isn't a zero reading.
-
-> [!WARNING]
-> The dashboard has no sign-in. Keep it on `127.0.0.1` as above, or put it behind your own authentication, before others
-> can reach it. See [secure Sounding](../operate/secure-sounding.md).
+If you already run an OpenTelemetry collector, follow the
+[collector setup](../operate/opentelemetry-tools.md#the-dashboard-and-your-tools). For this Compose example,
+set `SOUNDING_DASHBOARD_URL` on the monitored service to `http://dashboard:4318` for captures. Make sure
+both the service and the collector can reach the dashboard on that Docker network.
 
 ## Next steps
 
-- [Monitor containers and hosts](../get-started/monitor-containers-and-hosts.md)
-- [Find your way around the dashboard](../dashboard/find-your-way-around.md)
-- [Show the host's network, disks, and GPUs](../operate/show-host-network-disk-and-gpu.md)
-- [How Sounding works](../concepts/how-sounding-works.md)
+Once the first service reports, [add another container](../get-started/monitor-containers-and-hosts.md) so you
+can compare what each one does when the same request comes in.

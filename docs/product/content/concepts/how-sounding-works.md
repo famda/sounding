@@ -1,59 +1,58 @@
 ---
 title: How Sounding works
-description: The agent in your containers, the shared database, and the dashboard, and what each of them does.
+description: What the agent measures, where it sends the data, and what the dashboard keeps.
 ---
 
-An agent in each monitored container samples its activity and writes the measurements to PostgreSQL. When you
-open that container’s charts in your browser, the dashboard reads its samples from the shared database.
+Your web service slows down, but its host still has spare CPU. Is the container hitting its own limit? Sounding
+lets you compare the container with its host, then look at which processes were busy or which requests were slow.
+You can watch it live or go back to the time the slowdown happened.
 
-![Agents inside your containers send their figures to one database, and the dashboard shows every host and container in your browser.](../../assets/how-it-works.svg)
+![Agents inside your containers send data over OTLP to the dashboard, which stores it in PostgreSQL and shows it in your browser.](../../assets/how-it-works.svg)
 
 ## The agent
 
-The agent runs inside your container. A small launcher starts your application and the agent side by side. It
-keeps your application's user and command, and passes through its signals, exit code, and output. Sounding adds an
-agent inside the container, so its resource use counts toward that container.
+When your container starts, Sounding's launcher runs your application and the agent side by side. Your application
+keeps its existing user and command, and the launcher passes through its signals, exit code, and output. The agent
+runs inside the container, so its resource use counts toward that container's limits.
 
-By default, the agent measures its container (CPU, memory, disk, network, processes, and GPU use) once a second and
-writes the figures to the database. It also notices events, such as a process being killed for lack of memory or a new
-port opening.
+The agent measures most figures once a second: CPU, memory, disk, network, processes, and GPU activity where
+available. It also notes events such as a new port opening or an out-of-memory kill. That gives you something to
+compare with a spike or a sudden drop in a chart.
 
-The agent sees the machine it runs on, too. Agents coordinate so one container reports the host's core figures.
-Network, disk-space, and GPU reporting each have their own role, held by one container with the necessary access;
-these can be different containers. When an agent's database session ends, another eligible agent can take its roles
-on its next sampling tick. Rates need fresh samples, so takeover isn't guaranteed within one second.
-
-If the agent can't run, your application keeps running; only the monitoring stops. If it can't reach the database, it
-keeps measuring and holds what it measures in memory, by default for 15 minutes, then writes it once the database is
-back.
-
-## The database
-
-All agents and the dashboard use one PostgreSQL database that you provide. The dashboard looks after it: it creates
-Sounding's tables, updates them when you upgrade, and deletes data older than 24 hours by default. The agents only
-add what they measure. The database is the only destination for collected metrics.
-
-See [set up the database](../operate/set-up-the-database.md).
+The agent reports host figures too. If several agents report on the same host, the dashboard keeps one copy of each
+host measurement. Disk space might come from one container and GPU figures from another, depending on what each can
+read. If a source stops reporting, another agent with the same access can take over.
 
 ## The dashboard
 
-The dashboard reads the database and pushes updates to your browser as they arrive. With the default one-second
-sampling interval, figures are usually about a second old. It stores nothing itself: you can restart it, or run several,
-without losing anything. While no dashboard runs, agents keep writing, but nothing old is deleted until one starts
-again.
+Agents send samples over OTLP, the [OpenTelemetry](https://opentelemetry.io/) protocol. The dashboard receives them
+on port `4318`, writes them to PostgreSQL, and pushes new figures to your browser on a separate port. If you noticed
+the slowdown a few minutes late, switch the chart to **5m** and look at the container's figures around that time.
 
-## What Sounding sees, and what it doesn't
+The application doesn't depend on monitoring. If the agent can't run, the application still runs. If the agent
+can't deliver samples, it keeps measuring and holds up to 15 minutes of samples in memory by default. It sends
+them when it can; a longer outage can leave a gap in the chart. See [samples and history](samples-and-history.md).
 
-- It sees **the containers that have the agent**, not the other containers on the machine. Machine-wide figures, such as
-  the host's CPU, include everything running on it.
-- It reads **what Linux reports to a container**. Some figures need more access than a container has by default, such
-  as the host's network interfaces or other users' processes. The dashboard shows **Not available** where it can't
-  read something. See [show the host's network, disks, and GPUs](../operate/show-host-network-disk-and-gpu.md) and
-  [allow packet inspection and process details](../operate/allow-packet-inspection-and-process-details.md).
-- It can look at **network traffic**: who a container talks to and the requests it makes. Some of that information can
-  be sensitive. See [secure Sounding](../operate/secure-sounding.md).
+## The database
 
-## Next steps
+Only the dashboard connects to PostgreSQL. That's why you can restart the dashboard or run several replicas
+without giving each one its own history. The dashboard also creates and updates its tables and removes old data,
+keeping 24 hours of history by default. It doesn't remove old data while no dashboard is running.
+See [set up the database](../operate/set-up-the-database.md).
 
-- [Hosts, containers, and the fleet](hosts-and-containers.md)
-- [Samples and history](samples-and-history.md)
+## What Sounding can see
+
+The host total covers the whole machine, including the system and containers without an agent. To see an individual
+container's activity, though, that container needs its own agent. This is why the monitored containers can add up
+to less CPU use than you see on the host. See [hosts, containers, and the fleet](hosts-and-containers.md).
+
+The agent can only read what Linux makes available inside the container. Host network interfaces and some process
+details need [extra access](../get-started/getting-started.md#optional-access). **Not available** means Sounding
+couldn't read a value, not that it measured zero. Network telemetry can also reveal who a container talks to and
+which requests it makes; see [what Sounding collects](../operate/secure-sounding.md#know-what-sounding-collects).
+
+## Use another destination
+
+If you already use an OpenTelemetry Collector, you can send the agent's metrics and events to your existing tools.
+You can do this with or without the Sounding dashboard. Keep the dashboard if you want to explore the full samples,
+including individual connections and process history. See [use Sounding with your OpenTelemetry tools](../operate/opentelemetry-tools.md).

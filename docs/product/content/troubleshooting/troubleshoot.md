@@ -1,160 +1,146 @@
 ---
 title: Troubleshoot Sounding
-description: Fix the most common problems, from a host that doesn't appear to missing GPU or network details.
+description: Start with what the dashboard shows and check the part of Sounding that could cause it.
 ---
 
-Start with what you see:
+A working application doesn't mean its agent is reporting. Likewise, a container marked **Not reporting** may
+still be serving requests. Start with what you see to find out which part to check first.
 
 - [My container doesn't appear](#my-container-doesnt-appear)
+- [A container shows Not reporting](#a-container-shows-not-reporting)
 - [The dashboard is stale or reconnecting](#the-dashboard-shows-stale-data-or-reconnecting)
 - [A chart is empty](#a-chart-is-empty-or-shows-not-available)
-- [A host appears twice or under the wrong name](#a-host-appears-twice-or-under-the-wrong-name)
-- [Network details are missing](#connections-requests-or-captures-are-missing)
+- [A host or container has the wrong identity](#a-host-appears-twice-or-under-the-wrong-name)
+- [Connections, requests, or captures are missing](#connections-requests-or-captures-are-missing)
 - [GPU data is missing](#gpu-data-is-missing)
 - [Output or process details are missing](#output-or-process-details-are-missing)
 - [Disk space looks wrong](#disk-space-looks-wrong)
 
-Each section covers what you see, likely causes, and what to check next.
-
 ## My container doesn't appear
 
-Work through these in order:
+First check that the image contains `/opt/sounding` and starts through `/opt/sounding/run`. See
+[add the agent to your image](../deployment/docker-compose.md#1-add-the-agent-to-your-image). Then look at the
+container's logs. The agent can report a problem there while the application continues running.
 
-1. **The image doesn't start through Sounding.** Check that the image contains `/opt/sounding` and that its
-   `ENTRYPOINT` starts with `/opt/sounding/run`. See
-   [add the agent to your image](../deployment/docker-compose.md#1-add-the-agent-to-your-image).
-2. **The agent can't write to the database.** Look in the container's logs for `Keeping samples in memory:` and the
-   reason after it. Your application keeps running meanwhile, so a working application doesn't mean Sounding is working.
-   - A connection error: the database is down or unreachable from the container.
-   - `the Sounding dashboard hasn't created the database schema yet`: start the dashboard; it creates the tables.
-   - `permission denied`: the agents' user is missing permissions. Set `SOUNDING_AGENT_ROLE` on the dashboard; see
-     [give the agents their own user](../operate/set-up-the-database.md#give-the-agents-their-own-user).
+| What the log says | What to check first |
+|---|---|
+| `Not reporting:` | Read the reason after the message. If the destination is missing or invalid, check the [OTLP settings](../reference/configuration.md#destination). |
+| `Sending samples failed:` | Check the destination address and the reason in the log. If sending directly to Sounding, use the dashboard's OTLP port, `4318`, not its web port. |
+| `Keeping samples in memory until they can be sent` | Resolve the delivery problem first. The agent holds up to 15 minutes by default, then drops the oldest samples. |
 
-   The agent writes what it held in memory once the cause is fixed.
-3. **The connection string points to `localhost`.** Inside a container, `localhost` is the container itself. Use the
-   database's host name.
-4. **The container and the dashboard use different databases.** Check that their connection strings point to the same
-   database by comparing the host, port, and database name. Other options can differ.
-5. **On Kubernetes, the secret or label is missing.** A pod showing `CreateContainerConfigError` has no
-   `sounding-agent` secret in its namespace. With the bundled PostgreSQL, the namespace also needs the
-   `sounding-agents=true` label, or the database's NetworkPolicy turns the agent away. See
-   [copy the secret](../deployment/kubernetes.md#copy-the-secret).
-6. **The platform isn't supported.** Sounding needs x86-64 or ARM64 Linux containers with cgroup v2. See
-   [requirements](../get-started/getting-started.md#requirements).
+From inside a container, `localhost` means that container. For a dashboard in the same Compose network, use
+`http://dashboard:4318` if its service name is `dashboard`. For a collector, check that the collector receives
+the data and [forwards Sounding's logs to the dashboard](../operate/opentelemetry-tools.md#the-dashboard-and-your-tools).
+A `503` from the dashboard's OTLP receiver can mean PostgreSQL isn't ready or a write failed; check the dashboard's
+readiness and database connection.
+
+On Kubernetes, run `kubectl describe pod` for a `CreateContainerConfigError` and check for a missing
+`sounding-agent` ConfigMap. If the pod runs but can't send, check
+[whether its namespace can reach the dashboard](../deployment/kubernetes.md#let-the-namespace-reach-the-dashboard).
+If delivery looks correct, check [platform requirements](../get-started/getting-started.md#requirements) and
+synchronize machine clocks. Sounding doesn't store samples more than a minute in the future or older than its retention.
 
 ## A container shows Not reporting
 
-By default, the dashboard shows **Not reporting** when a container hasn’t sent a sample for more than 10 seconds.
+By default, this means the dashboard went more than 10 seconds without a report. It doesn't tell you why.
+Check whether the container is still running with `docker compose ps` or `kubectl get pods`. If it is,
+check its agent logs and follow the delivery checks above.
 
-- **It was killed or crashed.** A container that's killed can't report that it stopped, so it shows **Not reporting**
-  instead of **Stopped**. Check its status:
-
-  ```sh
-  docker compose ps
-  ```
-- **It lost its connection to the database.** Check the container's logs, and that the database is up.
-- **It measures less often than every 10 seconds.** Raise `SOUNDING_STALE_AFTER_SECONDS` on the dashboard above
-  the sampling interval in seconds. For example, if `SOUNDING_INTERVAL_MILLISECONDS` is `15000` (15 seconds), use a
-  threshold above 15 seconds, such as `20`.
-
-After correcting the cause, open the container and check that fresh samples appear in its charts.
+If you intentionally sample less often, set `SOUNDING_STALE_AFTER_SECONDS` on the dashboard higher than the
+sampling interval. For example, with `SOUNDING_INTERVAL_MILLISECONDS=15000`, use `SOUNDING_STALE_AFTER_SECONDS=20`.
+After correcting the cause, open the container and check that its charts receive new samples.
 
 ## The dashboard shows Stale data or Reconnecting
 
-- **Reconnecting** or **Connecting**: your browser can't reach the dashboard. Check that the dashboard is running and
-  reachable.
-- **Stale data**: the dashboard is reachable but has had no new figures for more than 10 seconds. Check the dashboard's
-  logs and its connection to the database.
-- **The dashboard stops right after starting**: its log says why. Its version is older than Sounding's tables in the
-  database (upgrade the dashboard), the tables were changed outside Sounding, or the database already has a `hosts`
-  table that Sounding didn't create (use an empty database).
+**Connecting** or **Reconnecting** points to the connection from your browser. Check that you can reach the
+dashboard and that the browser's connection to it stays open.
 
-The last figures stay on screen until the dashboard recovers.
+**Stale data** means the dashboard is reachable but has no fresh figures. Check the dashboard's `/readyz` on its web
+port and its database connection. If the dashboard is ready, check that the agents are still sending. The last
+figures stay on screen while the view recovers.
+
+If the dashboard stops immediately on startup, read its error. A newer database schema needs a matching or newer
+dashboard. A schema changed outside Sounding, or an unrelated `hosts` table in the database, can also stop startup.
+Use a database dedicated to Sounding; don't delete tables to make the error go away.
 
 ## A chart is empty or shows Not available
 
-- **The container just started.** Charts need a few seconds of samples, and rates need two. Disk-space scans run
-  asynchronously with a 30-second pause after each scan, and growth estimates need a few minutes.
-- **History unavailable** appears. Select **Retry history**. Live figures keep updating in the meantime.
-- **The host's network, disks, or GPUs show Not available.** One container on the host needs access to them. See
-  [show the host's network, disks, and GPUs](../operate/show-host-network-disk-and-gpu.md).
-- **No container reports the host.** At least one container on each host must have `SOUNDING_SAMPLE_HOST` set to
-  `true`, the default.
-- **The system doesn't provide that figure.** Some figures depend on the Linux kernel version, the virtual machine, or
-  the container's permissions. **Not available** often says why. Remember that a missing value isn't zero.
+Give a newly started container time to report. Rates need two samples, and filesystem scans pause for 30 seconds
+between runs. A disk space figure can take longer to appear, and a growth estimate needs a few minutes.
+If you see **History unavailable**, select **Retry history**. Live figures can continue to arrive.
+
+If only host network, disk, or GPU figures are missing, check that at least one container on the host still has
+`SOUNDING_SAMPLE_HOST=true` and that an agent has [access to the host resources](../operate/show-host-network-disk-and-gpu.md)
+you want to see. Some figures depend on the kernel, hardware, or container permissions.
+**Not available** means no measurement, not zero.
 
 ## A host appears twice, or under the wrong name
 
-- **After a reboot, a host appears twice.** A host's ID is the machine's boot ID, which changes when it restarts. Set
-  `SOUNDING_HOST_ID` to a fixed value on every container of the machine.
-- **A host shows an ID instead of a name.** Set `SOUNDING_HOST_DISPLAY_NAME` on every container of the machine.
-- **A container shows its ID instead of its name.** Docker only provides names on user-defined networks, not on its
-  default one. Set `SOUNDING_DISPLAY_NAME`, or attach the container to a network of your own.
-- **Two containers' figures are mixed.** They share an ID. If you set `SOUNDING_CONTAINER_ID` or `SOUNDING_HOST_ID`, give
-  each container, and each machine, its own.
+If a host appears twice after a reboot, its boot ID changed. Give every agent on that machine the same fixed
+`SOUNDING_HOST_ID`, different from every other machine's, to keep one identity across reboots. If only the label
+is wrong, set `SOUNDING_HOST_DISPLAY_NAME` instead.
+
+Docker's default network may leave a container showing its ID. Give it a `SOUNDING_DISPLAY_NAME` or attach it
+to a user-defined network. If two containers' figures are mixed, check that they have different IDs, not just
+different display names. See [names and identity settings](../reference/configuration.md#names-and-identity).
 
 ## Connections, requests, or captures are missing
 
-The Network page says **Packet capture off**: Sounding can't read the container's traffic, usually because the
-container's security settings remove the permission it needs. See
-[allow packet inspection and process details](../operate/allow-packet-inspection-and-process-details.md#network-traffic).
+Reading traffic to measure requests isn't the same as the dashboard asking the agent for a capture file.
+Use the message in the relevant panel to choose which path to check.
 
-If captures work but **Requests** stays empty:
+| What you see | Check first |
+|---|---|
+| The Network page says **Packet capture is off** | The agent can't read packets. Check [packet inspection access](../operate/allow-packet-inspection-and-process-details.md#network-traffic), including `NET_RAW`. |
+| Connections have traffic, but **Requests** is empty | Check for encrypted traffic, such as HTTPS, or a protocol Sounding doesn't decode. See [supported protocols](../dashboard/investigate-network.md#supported-protocols). |
+| The **Packet capture** panel says the agent can't reach the dashboard for captures | This is the capture route, not necessarily a failure to report samples. Check that the agent can reach the dashboard's OTLP port. |
 
-- The traffic is encrypted, such as HTTPS. Sounding can't read encrypted requests.
-- The protocol isn't one Sounding decodes. See [investigate network activity](../dashboard/investigate-network.md#find-slow-or-failing-requests).
+If the agent sends samples through a collector or over gRPC, set `SOUNDING_DASHBOARD_URL` on the agent to the
+dashboard's OTLP address, such as `http://sounding-dashboard:4318`. It must reach that address directly for
+captures; sending samples successfully to the collector doesn't check this route. If a capture can start but
+later fails, see [capture troubleshooting](../dashboard/capture-packets.md#if-a-capture-fails).
 
 ## GPU data is missing
 
-**The host's GPU page shows no cards:**
+If the host's **GPU** page shows no cards, check that it has an NVIDIA GPU, its driver, and the NVIDIA Container
+Toolkit. Give a monitored container access to the GPU and check that `nvidia-smi` works inside it:
 
-1. Check that the host has an NVIDIA GPU, its driver, and the NVIDIA Container Toolkit.
-2. Check that one container with Sounding has GPU access, and that `nvidia-smi` works in it:
+```sh
+docker compose exec your-app nvidia-smi
+```
 
-   ```sh
-   docker compose exec your-app nvidia-smi
-   ```
-
-**The cards appear, but a container shows no GPU use:**
-
-1. Check that the container's GPU programs use CUDA. Graphics work (OpenGL, Vulkan) isn't measured per container.
-2. Check that the programs start through Sounding's launcher, as described in
-   [add the agent to your image](../deployment/docker-compose.md#1-add-the-agent-to-your-image).
-3. Check that `CUDA_INJECTION64_PATH` isn't already set in the container: another tool using it, such as a profiler,
-   prevents Sounding from measuring.
-4. If the CUDA programs run as a different user from the agent, the folder they report in (`/tmp/gpu-meter` by default)
-   must be writable by all of them. Create it in your Dockerfile:
-
-   ```dockerfile title="Dockerfile"
-   RUN mkdir -p /tmp/gpu-meter && chmod 1777 /tmp/gpu-meter
-   ```
+If the card appears but a container shows no GPU use, confirm the application uses CUDA, not OpenGL or Vulkan,
+and runs through the Sounding launcher. Another tool using `CUDA_INJECTION64_PATH`, such as a profiler, prevents
+Sounding from measuring. If the CUDA programs run as a different user, make sure they can write to
+`/tmp/gpu-meter`, or the configured GPU meter path. See [monitor NVIDIA GPUs](../dashboard/monitor-gpus.md).
 
 ## Output or process details are missing
 
-- **Latest output and log lines are empty:** the container has a terminal (`docker run -t`, or `tty: true` in Compose),
-  or it runs the agent without an application. Sounding reads output only from containers without a terminal.
-- **Some process cells show –:** the process runs as another user. See
-  [other users' processes](../operate/allow-packet-inspection-and-process-details.md#other-users-processes).
+If **Latest output** is empty, check whether the container runs with a terminal (`docker run -t` or `tty: true`
+in Compose), or runs the agent without an application. Sounding doesn't read output from a terminal.
+
+A dash in only some process cells can mean the process runs as another user. See
+[access to other users' process details](../operate/allow-packet-inspection-and-process-details.md#other-users-processes).
 
 ## Disk space looks wrong
 
-- **Space used differs from what Docker reports.** Sounding counts the container's files: its image plus what it wrote,
-  without volumes. Docker's own figure usually counts only what the container wrote.
-- **The containers' space adds up to more than the disk.** Containers built from the same image each count the image's
-  files.
-- **The disk fills up but no large files appear.** Check **Deleted but still open**: deleted files that a program still
-  holds open keep their space.
+Sounding counts the container's image files and what it wrote, excluding mounted volumes. Docker's size usually
+counts only what the container wrote. Containers sharing one image each count its files, so their totals can add
+up to more than the disk.
+
+If space is still taken after deleting files, look at **Deleted but still open**. The disk can't reclaim that
+space until the program closes the file. See [investigate disk activity](../dashboard/investigate-disk.md).
 
 ## Get more detail from the agent
 
-The agent writes its messages to your container's logs. To see more of them, set this on the container:
+For startup and recovery messages, set the agent's log level on the monitored container:
 
-```yaml title="compose.yaml"
+```yaml title="compose.yaml (service excerpt)"
 environment:
   SOUNDING_LOGGING__LOGLEVEL__DEFAULT: Information
 ```
 
-Then recreate the container and read its logs:
+Then recreate the service and read its logs. Replace `your-app` with your service name:
 
 ```sh
 docker compose up -d your-app
@@ -165,5 +151,5 @@ Check the logs for anything sensitive before sharing them.
 
 ## Still stuck?
 
-Check the [FAQ](faq.md), or open an issue in the project's repository with the agent's logs (see
-[get more detail from the agent](#get-more-detail-from-the-agent)).
+Check the [FAQ](faq.md). If you open an issue, describe what you expected to see, what the dashboard or container
+showed instead, and include the relevant log lines after checking them for sensitive information.

@@ -2,7 +2,7 @@
 # built in (web/, client/).
 apiVersion: v1
 kind: Namespace
-# sounding-agents lets its pods reach the bundled PostgreSQL (see sounding.yaml).
+# sounding-agents lets its pods send to the dashboard (see sounding.yaml).
 metadata: { name: demo, labels: { sounding-agents: "true" } }
 ---
 # Settings shared by the namespace's agents.
@@ -10,6 +10,7 @@ apiVersion: v1
 kind: ConfigMap
 metadata: { name: sounding-agent, namespace: demo }
 data:
+  SOUNDING_OTLP_ENDPOINT: http://dashboard.sounding:4318
   # The node agent (node-agent.yaml) reports the machine.
   SOUNDING_SAMPLE_HOST: "false"
   # The cluster's pod and Service ranges (Docker Desktop's): addresses that name the same pod or Service on every node.
@@ -39,7 +40,7 @@ spec:
         - name: web
           image: sounding-demo/web:1
           resources: { limits: { cpu: 500m, memory: 128Mi } }
-          envFrom: [{ secretRef: { name: sounding-agent } }, { configMapRef: { name: sounding-agent } }]
+          envFrom: [{ configMapRef: { name: sounding-agent } }]
           env:
             - { name: SOUNDING_HOST_ID, valueFrom: { fieldRef: { fieldPath: spec.nodeName } } }
             - { name: SOUNDING_POD_NAMESPACE, valueFrom: { fieldRef: { fieldPath: metadata.namespace } } }
@@ -64,7 +65,7 @@ spec:
         - name: client
           image: sounding-demo/client:1
           resources: { limits: { cpu: 100m, memory: 64Mi } }
-          envFrom: [{ secretRef: { name: sounding-agent } }, { configMapRef: { name: sounding-agent } }]
+          envFrom: [{ configMapRef: { name: sounding-agent } }]
           env:
             - { name: SOUNDING_HOST_ID, valueFrom: { fieldRef: { fieldPath: spec.nodeName } } }
             - { name: SOUNDING_POD_NAMESPACE, valueFrom: { fieldRef: { fieldPath: metadata.namespace } } }

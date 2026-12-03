@@ -71,6 +71,7 @@ export interface ContainerState {
   exitCode: number | null;
   exitSignal: number | null;
   stopSeconds: number | null;
+  canCapture: boolean;
 }
 
 export interface ContainerUsage {

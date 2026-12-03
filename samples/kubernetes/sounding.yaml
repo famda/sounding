@@ -58,7 +58,7 @@ spec:
     - metadata: { name: data }
       spec: { accessModes: [ReadWriteOnce], resources: { requests: { storage: 5Gi } } }
 ---
-# Bundled PostgreSQL: only the dashboard and agents in namespaces labelled sounding-agents=true may connect.
+# Bundled PostgreSQL: only the dashboard may connect.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: { name: db, namespace: sounding }
@@ -68,15 +68,15 @@ spec:
   ingress:
     - from:
         - podSelector: { matchLabels: { app: dashboard } }
-        - namespaceSelector: { matchLabels: { sounding-agents: "true" } }
       ports: [{ port: 5432 }]
 ---
+# The dashboard: its pages, API and MCP on 8080, and the port agents send their data to, 4318 (OTLP).
 apiVersion: v1
 kind: Service
 metadata: { name: dashboard, namespace: sounding }
 spec:
   selector: { app: dashboard }
-  ports: [{ port: 8080 }]
+  ports: [{ name: http, port: 8080 }, { name: otlp, port: 4318 }]
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -95,8 +95,8 @@ spec:
         - name: dashboard
           image: famda/sounding:dashboard-latest
           imagePullPolicy: Always
-          envFrom: [{ secretRef: { name: sounding-agent } }]
-          ports: [{ containerPort: 8080 }]
+          envFrom: [{ secretRef: { name: sounding-dashboard } }]
+          ports: [{ containerPort: 8080 }, { containerPort: 4318 }]
           # Ready while it reads the database; restarted only if the process stops answering.
           readinessProbe: { httpGet: { path: /readyz, port: 8080 }, periodSeconds: 5 }
           livenessProbe: { httpGet: { path: /healthz, port: 8080 }, periodSeconds: 10, failureThreshold: 3 }
@@ -115,12 +115,17 @@ spec:
   minAvailable: 1
   selector: { matchLabels: { app: dashboard } }
 ---
-# The dashboard has no sign-in. Where the cluster's network plugin enforces NetworkPolicies, this admits no traffic from
-# other pods; kubectl port-forward still reaches it. To publish it, put an authenticating proxy in front and allow only
-# that proxy here (see "Dashboard access" in the Kubernetes setup guide).
+# The dashboard has no sign-in. Where the cluster's network plugin enforces NetworkPolicies, this admits only agents in
+# namespaces labelled sounding-agents=true, and only on the OTLP port; kubectl port-forward still reaches the pages. To
+# publish them, put an authenticating proxy in front and allow only that proxy here (see "Dashboard access" in the
+# Kubernetes setup guide).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: { name: dashboard, namespace: sounding }
 spec:
   podSelector: { matchLabels: { app: dashboard } }
   policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: { matchLabels: { sounding-agents: "true" } }
+      ports: [{ port: 4318 }]

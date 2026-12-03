@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1216" height="312" viewBox="32 64 1216 312" fill="none" role="img" aria-labelledby="title description">
+<svg xmlns="http://www.w3.org/2000/svg" width="1168" height="312" viewBox="32 64 1168 312" fill="none" role="img" aria-labelledby="title description">
   <title id="title">Sounding in an Aspire AppHost</title>
-  <desc id="description">WithSounding adds the Sounding agent to each container you watch. The agents send metrics to a database resource. The Sounding dashboard, added with AddSoundingDashboard, reads that database and shows every container live.</desc>
+  <desc id="description">WithSounding adds the Sounding agent to each container you watch. The agents send their figures over OTLP to the Sounding dashboard, added with AddSoundingDashboard, which keeps them in a database resource and shows every container live.</desc>
   <defs>
-    <linearGradient id="database" x1="566" y1="166" x2="706" y2="266" gradientUnits="userSpaceOnUse">
+    <linearGradient id="database" x1="1040" y1="166" x2="1180" y2="266" gradientUnits="userSpaceOnUse">
       <stop stop-color="#183a50"/>
       <stop offset="1" stop-color="#102531"/>
     </linearGradient>
@@ -35,29 +35,19 @@
     <text x="86" y="274.5" fill="#99f6e4" font-size="12" font-weight="500">Sounding agent</text>
 
     <g stroke="#2dd4bf" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M368 146h40q20 0 20 20v14q0 20 20 20h106" marker-end="url(#arrow)"/>
+      <path d="M368 146h40q20 0 20 20v14q0 20 20 20h100" marker-end="url(#arrow)"/>
       <path d="M368 254h40q20 0 20-20v-14q0-20 20-20"/>
     </g>
     <circle cx="368" cy="146" r="4" fill="#2dd4bf"/>
     <circle cx="368" cy="254" r="4" fill="#2dd4bf"/>
-    <text x="466" y="190" fill="#99f6e4" font-size="13">Metrics</text>
-
-    <!-- Database -->
-    <text x="636" y="86" text-anchor="middle" fill="#94a3b8" font-size="12" font-weight="600" letter-spacing="2">DATABASE</text>
-    <path d="M566 166v86c0 11 31 20 70 20s70-9 70-20v-86" fill="url(#database)" stroke="#4b9ba7" stroke-width="1.5"/>
-    <path d="M566 196c0 11 31 20 70 20s70-9 70-20M566 224c0 11 31 20 70 20s70-9 70-20" stroke="#4b9ba7" stroke-width="1.5" stroke-opacity=".55"/>
-    <ellipse cx="636" cy="166" rx="70" ry="20" fill="#1c4051" stroke="#67c6cd" stroke-width="1.5"/>
-    <ellipse cx="636" cy="166" rx="48" ry="10" stroke="#67c6cd" stroke-opacity=".25"/>
-
-    <path d="M718 200h126" stroke="#2dd4bf" stroke-width="2" stroke-linecap="round" marker-end="url(#arrow)"/>
-    <text x="781" y="190" text-anchor="middle" fill="#99f6e4" font-size="13">Live view</text>
+    <text x="458" y="190" fill="#99f6e4" font-size="13">OTLP :4318</text>
 
     <!-- Dashboard -->
-    <text x="862" y="86" fill="#94a3b8" font-size="12" font-weight="600" letter-spacing="2">SOUNDING DASHBOARD</text>
-    <g transform="translate(0 -152)">
+    <text x="556" y="86" fill="#94a3b8" font-size="12" font-weight="600" letter-spacing="2">SOUNDING DASHBOARD</text>
+    <g transform="translate(-306 -152)">
       <rect x="862" y="254" width="370" height="226" rx="14" fill="#0c1421" stroke="#475569" stroke-width="1.5"/>
       <path d="M863 294h368" stroke="#334155"/>
-      <image href="logo.svg" x="880" y="262" width="24" height="24"/>
+      <svg x="880" y="262" width="24" height="24" viewBox="0 0 64 64"><defs> <linearGradient id="logo-g-top" x1="14" y1="13" x2="50" y2="33.8" gradientUnits="userSpaceOnUse"> <stop stop-color="#64748b" stop-opacity=".42"/> <stop offset="1" stop-color="#475569" stop-opacity=".36"/> </linearGradient> <linearGradient id="logo-g-left" x1="14" y1="23.4" x2="32" y2="51" gradientUnits="userSpaceOnUse"> <stop stop-color="#475569" stop-opacity=".38"/> <stop offset="1" stop-color="#334155" stop-opacity=".48"/> </linearGradient> <linearGradient id="logo-g-right" x1="32" y1="23.4" x2="50" y2="51" gradientUnits="userSpaceOnUse"> <stop stop-color="#334155" stop-opacity=".44"/> <stop offset="1" stop-color="#1e293b" stop-opacity=".56"/> </linearGradient> <radialGradient id="logo-glow" cx="32" cy="33" r="12" gradientUnits="userSpaceOnUse"> <stop stop-color="#2dd4bf" stop-opacity=".45"/> <stop offset="1" stop-color="#2dd4bf" stop-opacity="0"/> </radialGradient> <linearGradient id="logo-w1l" x1="9" y1="34" x2="32" y2="53" gradientUnits="userSpaceOnUse"> <stop stop-color="#38bdf8"/> <stop offset="1" stop-color="#2dd4bf"/> </linearGradient> <linearGradient id="logo-w1r" x1="32" y1="53" x2="55" y2="34" gradientUnits="userSpaceOnUse"> <stop stop-color="#14b8a6"/> <stop offset="1" stop-color="#0284c7"/> </linearGradient> <linearGradient id="logo-w2l" x1="15" y1="45" x2="32" y2="61" gradientUnits="userSpaceOnUse"> <stop stop-color="#2dd4bf"/> <stop offset="1" stop-color="#5eead4"/> </linearGradient> <linearGradient id="logo-w2r" x1="32" y1="61" x2="49" y2="45" gradientUnits="userSpaceOnUse"> <stop stop-color="#0d9488"/> <stop offset="1" stop-color="#0369a1"/> </linearGradient> <clipPath id="logo-ext-shaft"> <path d="M28 0H36V22.39L32 24.702 28 22.39Z"/> </clipPath> </defs> <path d="M14 23.4 32 13V30.2L14 40.6Z" fill="#475569" fill-opacity=".16"/> <path d="M50 23.4 32 13V30.2L50 40.6Z" fill="#1e293b" fill-opacity=".22"/> <path d="M14 40.6 32 30.2 50 40.6 32 51Z" fill="#0f172a" fill-opacity=".28"/> <path d="M31.7 13.519 32 13.346V30.2L14.3 40.427V40.081L31.7 30.027ZM32 30.2 32.3 30.027 49.7 40.081V40.427Z" fill="#cbd5e1" fill-opacity=".35"/> <path d="M32 13.346 32.3 13.519V30.027L32 30.2ZM14.3 40.427 32 30.2 49.7 40.427 49.4 40.6 32 30.546 14.6 40.6Z" fill="#64748b" fill-opacity=".32"/> <path d="M32 21.78 34.8 23.4 32 25.02 29.2 23.4Z" fill="#090d16" fill-opacity=".7"/> <circle cx="32" cy="33" r="12" fill="url(#logo-glow)"/> <path d="M27.4 29.4 32 26.74V27.42L31 28Z" fill="#99f6e4"/> <path d="M36.6 29.4 32 26.74V27.42L33 28Z" fill="#5eead4"/> <path d="M27.4 29.4 31 28 32 28.58V32.06Z" fill="#5eead4"/> <path d="M36.6 29.4 33 28 32 28.58V32.06Z" fill="#2dd4bf"/> <path d="M27.4 29.4 32 32.06V39.4Z" fill="#14b8a6"/> <path d="M36.6 29.4 32 32.06V39.4Z" fill="#0d9488"/> <path d="M27.4 29.4 27.9 29.21 31.75 31.435V28.435L32 28.58 32.25 28.435V31.435L36.1 29.21 36.6 29.4 32 32.06Z" fill="#ccfbf1" fill-opacity=".45"/> <path d="M31 24.12 32 24.702V28.58L31 28Z" fill="#5eead4"/> <path d="M33 24.12 32 24.702V28.58L33 28Z" fill="#14b8a6"/> <path d="M32 13 50 23.4 32 33.8 14 23.4Z M32 21.78 34.8 23.4 32 25.02 29.2 23.4Z" fill="url(#logo-g-top)" fill-rule="evenodd"/> <path d="M14 23.4 32 33.8V51L14 40.6Z" fill="url(#logo-g-left)"/> <path d="M50 23.4 32 33.8V51L50 40.6Z" fill="url(#logo-g-right)"/> <path d="M32 21.78 34.8 23.4 32 25.02 29.2 23.4Z" stroke="#cbd5e1" stroke-opacity=".46" stroke-width=".55" stroke-linejoin="round"/> <path d="M32 13 50 23.4V40.6L32 51 14 40.6V23.4Z" stroke="#cbd5e1" stroke-opacity=".52" stroke-width=".6" stroke-linejoin="round"/> <path d="M14.3 23.573 14.6 23.4 32 33.454 49.4 23.4 49.7 23.573V23.919L32.3 33.973V48H31.7V33.973L14.3 23.919Z" fill="#cbd5e1" fill-opacity=".4"/> <g clip-path="url(#logo-ext-shaft)"> <path d="M31 3.5 32 4.08V25.5L31 24.92Z" fill="#99f6e4"/> <path d="M33 3.5 32 4.08V25.5L33 24.92Z" fill="#14b8a6"/> <path d="M32 2.92 33 3.5 32 4.08 31 3.5Z" fill="#5eead4"/> </g> <path d="M9.5 35 32 48V53.5L9.5 40.5Z" fill="url(#logo-w1l)"/> <path d="M54.5 35 32 48V53.5L54.5 40.5Z" fill="url(#logo-w1r)"/> <path d="M15.5 45.5 32 55V59.8L15.5 50.3Z" fill="url(#logo-w2l)" opacity=".9"/> <path d="M48.5 45.5 32 55V59.8L48.5 50.3Z" fill="url(#logo-w2r)" opacity=".9"/> </svg>
       <text x="910" y="279" fill="#e2e8f0" font-size="13" font-weight="600">Sounding</text>
       <text x="984" y="279" fill="#94a3b8" font-size="12">/ All hosts</text>
       <circle cx="1176" cy="274" r="3" fill="#2dd4bf"/>
@@ -83,11 +73,21 @@
       <path d="m1067 451 12-3 12 2 12-16 12 12 12-3 12 8 12-21 12 17 12-4 12 6 8-3" stroke="#38bdf8" stroke-width="2" stroke-linejoin="round"/>
     </g>
 
+    <path d="M934 200h98" stroke="#2dd4bf" stroke-width="2" stroke-linecap="round" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+    <text x="983" y="190" text-anchor="middle" fill="#99f6e4" font-size="13">Stores</text>
+
+    <!-- Database -->
+    <text x="1110" y="86" text-anchor="middle" fill="#94a3b8" font-size="12" font-weight="600" letter-spacing="2">DATABASE</text>
+    <path d="M1040 166v86c0 11 31 20 70 20s70-9 70-20v-86" fill="url(#database)" stroke="#4b9ba7" stroke-width="1.5"/>
+    <path d="M1040 196c0 11 31 20 70 20s70-9 70-20M1040 224c0 11 31 20 70 20s70-9 70-20" stroke="#4b9ba7" stroke-width="1.5" stroke-opacity=".55"/>
+    <ellipse cx="1110" cy="166" rx="70" ry="20" fill="#1c4051" stroke="#67c6cd" stroke-width="1.5"/>
+    <ellipse cx="1110" cy="166" rx="48" ry="10" stroke="#67c6cd" stroke-opacity=".25"/>
+
     <!-- The AppHost call behind each part -->
     <g font-family="Cascadia Code, Consolas, monospace" font-size="13" fill="#5eead4">
-      <text x="48" y="356">.WithSounding(database)</text>
-      <text x="636" y="356" text-anchor="middle">.AddPostgres(…)</text>
-      <text x="862" y="356">.AddSoundingDashboard(…)</text>
+      <text x="48" y="356">.WithSounding(sounding)</text>
+      <text x="556" y="356">.AddSoundingDashboard(…)</text>
+      <text x="1110" y="356" text-anchor="middle">.AddPostgres(…)</text>
     </g>
 
   </g>

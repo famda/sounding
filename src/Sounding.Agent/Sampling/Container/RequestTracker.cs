@@ -10,7 +10,7 @@ public readonly record struct RequestConnection(int LocalPort, string Remote, in
 public sealed partial class RequestTracker
 {
     private static readonly TimeSpan Window = TimeSpan.FromMinutes(1);
-    private const int MaxListed = 100;
+    internal const int MaxListed = 100;
 
     // The upper bound of each latency bucket, in ms; the last one is open.
     private static readonly double[] Bounds = [0.1, 0.25, 0.5, 1, 2.5, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 5000];

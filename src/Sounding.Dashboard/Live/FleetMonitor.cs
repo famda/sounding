@@ -1,6 +1,7 @@
 using System.Threading.Channels;
 using System.Diagnostics;
 using Npgsql;
+using Sounding.Dashboard.Otlp;
 
 namespace Sounding.Dashboard.Live;
 
@@ -10,6 +11,7 @@ public sealed class FleetMonitor(
     Broadcaster<FleetView> broadcaster,
     FleetFreshness freshness,
     DatabaseState database,
+    CaptureSignal captures,
     ILogger<FleetMonitor> logger) : BackgroundService
 {
     private static readonly TimeSpan FallbackRefresh = TimeSpan.FromSeconds(2);
@@ -32,9 +34,13 @@ public sealed class FleetMonitor(
             try
             {
                 await using var connection = await dataSource.OpenConnectionAsync(stoppingToken);
-                connection.Notification += (_, _) => _changed.Writer.TryWrite(true);
+                connection.Notification += (_, e) =>
+                {
+                    if (e.Channel == DatabaseSchema.CaptureChannel) captures.Pulse();
+                    else _changed.Writer.TryWrite(true);
+                };
 
-                await using (var listen = new NpgsqlCommand($"listen {DatabaseSchema.NotifyChannel}", connection))
+                await using (var listen = new NpgsqlCommand($"listen {DatabaseSchema.NotifyChannel}; listen {DatabaseSchema.CaptureChannel}", connection))
                 {
                     await listen.ExecuteNonQueryAsync(stoppingToken);
                 }

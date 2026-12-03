@@ -62,6 +62,11 @@ param(
     [int] $SlowMo = -1,
     # test: do not record the per-test videos.
     [switch] $NoVideo,
+    # test: also run the tests tied to this machine (Requires=host). $Host is PowerShell's own, hence the alias.
+    [Alias('Host')]
+    [switch] $HostTests,
+    # test: also run the tests that need an NVIDIA GPU (Requires=gpu), giving the test runner the GPU.
+    [switch] $Gpu,
 
     # start/test: skip image builds and use what is already built.
     [switch] $NoBuild,
@@ -146,12 +151,14 @@ function Get-TestCompose {
     # Committed non-secret defaults; CI process environment can override them.
     $compose = @('compose', '--env-file', 'example.env', '-p', $TestProject)
     foreach ($file in $TestFiles) { $compose += @('-f', $file) }
+    if ($Gpu) { $compose += @('-f', 'docker-compose.test.gpu.yml') }
     $compose += @('--profile', 'migrate')
     return $compose
 }
 
 function Stop-TestStack {
-    Invoke-Docker ((Get-TestCompose) + @('down', '--volumes', '--remove-orphans'))
+    # Every profile: the runner's collector and the E2E dashboard too.
+    Invoke-Docker ((Get-TestCompose) + @('--profile', '*', 'down', '--volumes', '--remove-orphans'))
 }
 
 function Assert-EnvFile {
@@ -281,6 +288,8 @@ function Invoke-Test {
 
     if ($SlowMo -ge 0) { $env:PLAYWRIGHT_SLOW_MO = "$SlowMo" }
     if ($NoVideo) { $env:PLAYWRIGHT_RECORD_VIDEO = 'false' }
+    $env:SOUNDING_TESTS_HOST = if ($HostTests) { '1' } else { '' }
+    $env:SOUNDING_TESTS_GPU = if ($Gpu) { '1' } else { '' }
 
     $failure = $null
     try {
@@ -290,7 +299,7 @@ function Invoke-Test {
         Invoke-Docker ($compose + $up)
 
         Write-Step "Running the suite: $Suite"
-        $run = @('run', '--rm')
+        $run = @('run', '--rm', '--use-aliases')
         if (-not $NoBuild) { $run += '--build' }
         $run += @($TestRunner, './run-tests.sh', $Suite)
         Invoke-Docker ($compose + $run) -AllowFailure
@@ -526,7 +535,9 @@ Commands
   test e2e              E2E assertion flows only
     -SlowMo <ms>        Playwright SlowMo (default 500; 0 for fast iteration)
     -NoVideo            skip the per-test video recordings
-    -Keep               leave the test stack running and print its loopback Aspire URL
+    -Host               also run the tests tied to this machine (packet capture, its /proc, /sys and network)
+    -Gpu                also run the tests that need an NVIDIA GPU (refuses to start without one)
+    -Keep              leave the test stack running and print its loopback Aspire URL
     -NoBuild            use the images already built
 
   evals list            The evaluation cases (see evals/README.md)
@@ -553,7 +564,7 @@ Commands
 # ── Main ─────────────────────────────────────────────────────────────
 
 $savedEnv = @{}
-foreach ($name in @('PLAYWRIGHT_SLOW_MO', 'PLAYWRIGHT_RECORD_VIDEO', 'SOUNDING_DOCS_PORT', 'SAMPLES_ASSISTANT')) {
+foreach ($name in @('PLAYWRIGHT_SLOW_MO', 'PLAYWRIGHT_RECORD_VIDEO', 'SOUNDING_DOCS_PORT', 'SAMPLES_ASSISTANT', 'SOUNDING_TESTS_HOST', 'SOUNDING_TESTS_GPU')) {
     $savedEnv[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
 }
 
@@ -562,6 +573,9 @@ $exitCode = 0
 try {
     if ($Command -eq 'test' -and $Suite -notin @('all', 'unit', 'e2e')) {
         throw 'Test suite must be all, unit or e2e.'
+    }
+    if ($Command -eq 'test' -and $Gpu -and -not (Test-NvidiaGpu)) {
+        throw 'test -Gpu needs an NVIDIA GPU, and nvidia-smi found none.'
     }
     $env:SOUNDING_DOCS_PORT = "$Port"
     switch ($Command) {

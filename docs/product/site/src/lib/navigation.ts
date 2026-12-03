@@ -110,6 +110,7 @@ export const navigation: Array<{ title: string; links: Array<NavLink> }> = [
         title: 'Allow packet inspection and process details',
         href: '/operate/allow-packet-inspection-and-process-details',
       },
+      { title: 'Use your OpenTelemetry tools', href: '/operate/opentelemetry-tools' },
       { title: 'Secure Sounding', href: '/operate/secure-sounding' },
       { title: 'Upgrade Sounding', href: '/operate/upgrade-sounding' },
       { title: 'Remove Sounding', href: '/operate/remove-sounding' },

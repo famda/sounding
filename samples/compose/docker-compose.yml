@@ -15,7 +15,7 @@
 name: sounding-samples
 
 x-agent: &agent
-  SOUNDING_CONNECTION_STRING: "Host=db;Database=sounding;Username=sounding;Password=${SOUNDING_DB_PASSWORD:?run with --env-file .env};Keepalive=10"
+  SOUNDING_OTLP_ENDPOINT: http://dashboard:4318
   SOUNDING_HOST_DISPLAY_NAME: ${SOUNDING_HOST_DISPLAY_NAME:-}
 
 x-agent-image: &agent-image

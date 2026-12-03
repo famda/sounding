@@ -1,35 +1,28 @@
 <p align="center"><img src="docs/product/assets/logo.svg" width="88" alt=""></p>
 <h1 align="center">Sounding</h1>
 
-A sounding is how sailors learned what lay beneath the hull: lower a weighted line, or send a ping and
-listen for the echo. Sounding brings that same idea to your containers, revealing what's happening
-beneath the surface.
+**See what your containers and hosts are doing, live and over the last 24 hours.** · [Documentation](https://famda.github.io/sounding/)
 
-**Know what your containers are really doing.** · [Documentation](https://famda.github.io/sounding/)
-
-- See CPU, memory, GPU, disk and network usage against each container's limits.
-- Find the processes behind the numbers and see who your containers talk to.
-- Bring every container and every host together in one live dashboard.
-- No host daemon, sidecars or Docker socket required.
+A service can slow down even when its host has plenty of room. Sounding lets you check whether the container is
+hitting a limit, find the process using its CPU or memory, and see who it's talking to. The agent runs alongside
+your application, without a host daemon, sidecar, or Docker socket.
 
 ![Machines and their containers](docs/product/assets/overview.gif)
 
-## Getting started
+## Get your first container reporting
 
-Add Sounding to your images, start the dashboard, and see your containers in one place.
+You need Docker Compose v2 and x86-64 or ARM64 Linux containers (Linux or Docker Desktop). To try Sounding without
+changing your application, [run the Docker demo](docs/product/content/get-started/docker-demo.md) instead.
 
-### How it fits together
+In this setup, the agent in your application container sends measurements to the dashboard, and only the dashboard
+connects to PostgreSQL. You can start with one application and keep the same dashboard as you add more.
 
-![Sounding agents inside your containers send metrics to a shared PostgreSQL database, bringing every host and container into one live dashboard.](docs/product/assets/how-it-works.svg)
+![Sounding agents inside your containers send data over OpenTelemetry to the dashboard, which stores it in PostgreSQL and shows every host and container.](docs/product/assets/how-it-works.svg)
 
-All you need is Docker Compose v2 and x86-64 or ARM64 Linux containers (Linux or Docker Desktop).
-Both images are published to the [famda/sounding](https://hub.docker.com/r/famda/sounding) Docker Hub repository:
-`agent-latest` and `dashboard-latest` follow the newest release, and `agent-1.2.0` and `dashboard-1.2.0` pin one.
+### 1. Add the agent
 
-### 1. Add Sounding to your container
-
-Copy the agent into your Dockerfile and put `/opt/sounding/run` before your existing entrypoint.
-For example, a Redis image becomes:
+Copy the agent into your image and put `/opt/sounding/run` before the existing entrypoint. Keep the original
+arguments and `CMD`. For example:
 
 ```dockerfile
 FROM redis:8.2
@@ -38,18 +31,16 @@ ENTRYPOINT ["/opt/sounding/run", "docker-entrypoint.sh"]
 CMD ["redis-server"]
 ```
 
-Keep your original entrypoint arguments and `CMD`. Your application runs as before, with Sounding alongside it.
-
 ### 2. Run the dashboard
 
-Save this as `compose.yaml`, with a `.env` file beside it containing
-`SOUNDING_DB_PASSWORD=your-own-strong-password`:
+Save this as `compose.yaml`, with a `.env` file beside it containing `SOUNDING_DB_PASSWORD=replacewithastrongpassword`.
+Choose your own password using letters and numbers and keep `.env` out of version control.
 
 ```yaml
 services:
   dashboard:
     image: famda/sounding:dashboard-latest
-    ports: ["8080:8080"]
+    ports: ["127.0.0.1:8080:8080"]
     environment:
       SOUNDING_CONNECTION_STRING: "Host=db;Database=sounding;Username=sounding;Password=${SOUNDING_DB_PASSWORD}"
     depends_on:
@@ -80,23 +71,22 @@ networks:
     name: sounding
 ```
 
-Start it:
-
-```sh
-docker compose up -d
-```
+Run `docker compose up -d`. The dashboard has no sign-in, so this example keeps it on loopback and doesn't publish
+the agents' port, `4318`. See [how to enable remote access safely](docs/product/content/operate/secure-sounding.md).
 
 ### 3. Connect your container
 
-Add these settings to your application's Compose service, keeping its other settings and networks:
+In your application's own Compose file, merge this fragment into the monitored service. Use your existing service
+name and keep its other settings. If it already declares networks, add `sounding` alongside them instead of replacing
+them; `default` below preserves the application's implicit Compose network.
 
 ```yaml
 services:
   your-app:
-    # Your existing image/build, ports and other settings stay here.
     environment:
-      SOUNDING_CONNECTION_STRING: "Host=db;Database=sounding;Username=sounding;Password=${SOUNDING_DB_PASSWORD}"
+      SOUNDING_OTLP_ENDPOINT: http://dashboard:4318
     networks:
+      - default
       - sounding
 
 networks:
@@ -105,35 +95,27 @@ networks:
     external: true
 ```
 
-Use the same `.env` file for both Compose stacks, then deploy your updated application as usual.
+Rebuild and deploy your application. Open [http://localhost:8080](http://localhost:8080), select its container,
+and check that the CPU and memory figures update.
 
-Open **[http://localhost:8080](http://localhost:8080)**. Your container and its host appear automatically
-once the agent connects. Add Sounding to more images to see them in the same dashboard.
+You can [connect your own PostgreSQL database](docs/product/content/operate/set-up-the-database.md) instead of running
+the one above. If you already collect telemetry, [send Sounding data to your OpenTelemetry tools](docs/product/content/operate/opentelemetry-tools.md)
+with or without the dashboard.
 
-> **Already have PostgreSQL?** The included database is optional. Set `SOUNDING_CONNECTION_STRING`
-> on the dashboard and agents to reach your own database, in the cloud or on-premises.
-> The `sounding` network is only needed for the local setup above.
-
-> Keep the dashboard and database private. The dashboard has no built-in authentication.
-
-## Learn more
-
-- [Documentation site](https://famda.github.io/sounding/) - quickstart, guides, and reference.
-- [Upgrade Sounding](https://famda.github.io/sounding/operate/upgrade-sounding/) - image tags and upgrading.
-- [Documentation sources](docs/README.md) - the Markdown behind the site, and technical documentation.
+For Kubernetes or Aspire, [choose a deployment guide](docs/product/content/get-started/getting-started.md#choose-where-to-start).
+For a pinned release, see [image tags](docs/product/content/operate/upgrade-sounding.md#choose-an-image-tag).
 
 ## Run the repository samples
 
-Copy `example.env` to `.env`, set `SOUNDING_DB_PASSWORD`, then run `.\platform.ps1 start`.
-This builds and starts the dashboard, database and a simulated shop platform (proxy, UI, gateway, APIs, cache and
-SQL Server), including ollama on the GPU when the host has an NVIDIA GPU. Open <http://localhost:8080>.
+Copy `example.env` to `.env`, set `SOUNDING_DB_PASSWORD`, then run `.\platform.ps1 start`. This builds and starts the
+dashboard, PostgreSQL, and a simulated shop with several services, including Ollama on hosts with an NVIDIA GPU.
+Open [http://localhost:8080](http://localhost:8080).
+
 Use `-NoBuild` to reuse built images, or `-Clean` to delete the sample and dashboard volumes before starting.
-`.\platform.ps1 stop` stops the solution's containers, including any docs preview, without deleting their volumes
-or touching other projects.
+`.\platform.ps1 stop` stops the solution's containers without deleting their volumes or touching other projects.
 
 ## Generate the documentation site
 
-With Docker Compose and PowerShell available, run `.\platform.ps1 docs generate` to regenerate the
-screenshots and build the static Next.js documentation site. Node.js and npm run only inside the
-build container.
-Run `.\platform.ps1 docs start` to preview it locally.
+See the [documentation sources](docs/README.md) for product and technical documentation. With Docker Compose and
+PowerShell available, run `.\platform.ps1 docs generate` to regenerate the screenshots and build the static site.
+Run `.\platform.ps1 docs start` to preview it locally. Node.js and npm run inside the build container.

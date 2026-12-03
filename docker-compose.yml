@@ -6,7 +6,7 @@ services:
       context: .
       dockerfile: src/Sounding.Dashboard/Dockerfile
     image: famda/sounding:dashboard-latest
-    ports: ["8080:8080"]
+    ports: ["8080:8080", "4318:4318"]
     environment:
       SOUNDING_CONNECTION_STRING: "Host=db;Database=sounding;Username=sounding;Password=${SOUNDING_DB_PASSWORD};Keepalive=10"
     depends_on:

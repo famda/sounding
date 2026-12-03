@@ -33,7 +33,7 @@ public sealed class FleetRepository(NpgsqlDataSource dataSource, IOptions<Dashbo
                    s.cpu_percent_of_host, s.cpu_cores, s.cpu_limit_cores, s.memory_bytes, s.memory_limit_bytes,
                    s.io_read_bps, s.io_write_bps, s.net_rx_bps, s.net_tx_bps, s.gpu_percent, s.gpu_memory_bytes,
                    s.disk_used_bytes, (coalesce(w.latest, '{}'::jsonb) || w.detail)::text, w.name,
-                   w.restarts, w.exit_code, w.exit_signal, w.stop_seconds
+                   w.restarts, w.exit_code, w.exit_signal, w.stop_seconds, w.can_capture
             from containers w
             left join lateral (
                 select ts, cpu_percent_of_host, cpu_cores, cpu_limit_cores, memory_bytes, memory_limit_bytes,
@@ -94,7 +94,8 @@ public sealed class FleetRepository(NpgsqlDataSource dataSource, IOptions<Dashbo
                 reader.GetInt32(20),
                 reader.IsDBNull(21) ? null : reader.GetInt32(21),
                 reader.IsDBNull(22) ? null : reader.GetInt32(22),
-                reader.IsDBNull(23) ? null : reader.GetDouble(23))));
+                reader.IsDBNull(23) ? null : reader.GetDouble(23),
+                reader.GetBoolean(24))));
         }
 
         return new FleetState(now, [.. hosts.Select(h => new HostState(
@@ -765,7 +766,7 @@ public sealed class FleetRepository(NpgsqlDataSource dataSource, IOptions<Dashbo
 
     private static string EscapeLike(string value) => value.Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_");
 
-    // Asks the container's agent for a capture: it hears the notification on its own connection.
+    // Asks the container's agent for a capture: the dashboard holding the agent's poll hears the notification.
     public async Task<long?> RequestCaptureAsync(string containerId, int seconds, CancellationToken cancellationToken)
     {
         await ExpireCapturesAsync(containerId, cancellationToken);
@@ -788,6 +789,39 @@ public sealed class FleetRepository(NpgsqlDataSource dataSource, IOptions<Dashbo
         batch.BatchCommands.Add(notify);
         await using var reader = await batch.ExecuteReaderAsync(cancellationToken);
         return await reader.ReadAsync(cancellationToken) ? reader.GetInt64(0) : null;
+    }
+
+    // The oldest capture asked of the container, now running: what its agent's poll hands it.
+    public async Task<CaptureOrder?> ClaimCaptureAsync(string containerId, CancellationToken cancellationToken)
+    {
+        await using var command = dataSource.CreateCommand($"""
+            with expired as ({DatabaseSchema.ExpireCapturesSql} returning capture_id)
+            update captures set status = 'running', started_at = now()
+            where capture_id = (
+                select capture_id from captures
+                where container_id = @id and status = 'requested' and requested_at >= now() - interval '2 minutes'
+                order by capture_id limit 1 for update skip locked)
+              and status = 'requested'
+            returning capture_id, seconds
+            """);
+        command.Parameters.AddWithValue("id", containerId);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        return await reader.ReadAsync(cancellationToken) ? new CaptureOrder(reader.GetInt64(0), reader.GetInt32(1)) : null;
+    }
+
+    // Stores the file of a running capture of that container, or marks it failed without one; false if there is none.
+    public async Task<bool> FinishCaptureAsync(long id, string containerId, ReadOnlyMemory<byte>? data, int packets, CancellationToken cancellationToken)
+    {
+        await using var command = dataSource.CreateCommand(
+            "update captures set status = @status, finished_at = now(), packets = @packets, data = @data where capture_id = @id and container_id = @container and status = 'running'");
+        command.Parameters.AddWithValue("id", id);
+        command.Parameters.AddWithValue("container", containerId);
+        command.Parameters.AddWithValue("status", data is null ? "failed" : "done");
+        command.Parameters.AddWithValue("packets", packets);
+        command.Parameters.Add(data is { } file
+            ? new NpgsqlParameter<ReadOnlyMemory<byte>>("data", NpgsqlTypes.NpgsqlDbType.Bytea) { TypedValue = file }
+            : new NpgsqlParameter("data", NpgsqlTypes.NpgsqlDbType.Bytea) { Value = DBNull.Value });
+        return await command.ExecuteNonQueryAsync(cancellationToken) > 0;
     }
 
     public async Task<IReadOnlyList<CaptureInfo>> GetCapturesAsync(string containerId, CancellationToken cancellationToken)

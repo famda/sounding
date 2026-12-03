@@ -1,12 +1,11 @@
 using System.Globalization;
-using System.Text.Json;
 using Microsoft.Extensions.Options;
 
 namespace Sounding.Agent.Sampling;
 
-// What this agent reports about its host, by the roles it holds: the snapshot (Sampler), and the parts only some
-// agents can see, stored apart and merged into the snapshot by the database. A role's first tick is a baseline.
-public sealed record HostReport(HostSnapshot? Snapshot, IReadOnlyDictionary<string, string> Parts);
+// What this agent reports about its host: the snapshot, and the parts only some agents can see (network, GPU, host
+// disk), which the dashboard keeps from one agent each and merges into the snapshot it keeps.
+public sealed record HostReport(HostSnapshot? Snapshot, NetworkStats? Network, GpuStats? Gpu, IReadOnlyList<DiskVolume>? Disks);
 
 public sealed class HostSampler(
     CpuSampler cpu,
@@ -27,53 +26,24 @@ public sealed class HostSampler(
 
     private readonly string _fileNrPath = Path.Combine(options.Value.ProcPath, "sys/fs/file-nr");
     private readonly HashSet<string> _failing = [];
-    private IReadOnlySet<HostRole> _held = new HashSet<HostRole>();
+    private bool _sampled;
 
     private static readonly NetworkStats NoNetwork = new(false, "Not available", [], 0, 0);
     private static readonly GpuStats NoGpu = new(false, "Not available", []);
 
-    // The roles this agent can take.
-    public IReadOnlyList<HostRole> Roles =>
+    // What this agent can see of the host besides its system, CPU, memory and disks.
+    public IReadOnlyList<string> Parts =>
     [
-        HostRole.Sampler,
-        .. network.CanSeeHost ? [HostRole.Network] : Array.Empty<HostRole>(),
-        .. gpu.HasGpu ? [HostRole.Gpu] : Array.Empty<HostRole>(),
-        .. disk.HasHostDisk ? [HostRole.Disk] : Array.Empty<HostRole>(),
+        .. network.CanSeeHost ? ["network"] : Array.Empty<string>(),
+        .. gpu.HasGpu ? ["GPU"] : Array.Empty<string>(),
+        .. disk.HasHostDisk ? ["host disk"] : Array.Empty<string>(),
     ];
 
-    public HostReport Sample(IReadOnlySet<HostRole> held)
+    public HostReport Sample()
     {
-        var baseline = held.Except(_held).ToHashSet();
-        _held = held;
-        if (!held.Contains(HostRole.Network))
-        {
-            network.Reset();
-        }
-
-        var parts = new Dictionary<string, string>();
-        if (held.Contains(HostRole.Network) && Try("network", network.Sample) is { } networkStats)
-        {
-            parts["network"] = JsonSerializer.Serialize(networkStats, SoundingJson.Stored.NetworkStats);
-        }
-
-        if (!held.Contains(HostRole.Gpu))
-        {
-            gpu.Stop();
-        }
-        else if (gpu.Sample() is { Available: true } gpuStats)
-        {
-            parts["gpu"] = JsonSerializer.Serialize(gpuStats, SoundingJson.Stored.GpuStats);
-        }
-
-        if (held.Contains(HostRole.Disk) && Try("host disk", disk.SampleVolumes) is { } volumes)
-        {
-            parts["disk"] = JsonSerializer.Serialize(volumes, SoundingJson.Stored.IReadOnlyListDiskVolume);
-        }
-
-        if (!held.Contains(HostRole.Sampler))
-        {
-            return new HostReport(null, parts);
-        }
+        var networkStats = network.CanSeeHost ? Try("network", network.Sample) : null;
+        var gpuStats = gpu.HasGpu && gpu.Sample() is { Available: true } sampled ? sampled : null;
+        var volumes = disk.HasHostDisk ? Try("host disk", disk.SampleVolumes) : null;
 
         var snapshot = new HostSnapshot(
             Try("system", system.Sample) ?? new SystemStats("", null, null, null),
@@ -86,7 +56,10 @@ public sealed class HostSampler(
             Try("pressure", _pressure.Sample),
             Try("temperatures", temperatures.Sample),
             Try("file handles", ReadFileHandles));
-        return new HostReport(baseline.Contains(HostRole.Sampler) ? null : snapshot, parts);
+        // The first sample is a baseline for the rates.
+        var baseline = !_sampled;
+        _sampled = true;
+        return new HostReport(baseline ? null : snapshot, networkStats, gpuStats, volumes);
     }
 
     private FileHandles? ReadFileHandles() =>

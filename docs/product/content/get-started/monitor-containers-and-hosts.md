@@ -3,9 +3,9 @@ title: Monitor containers and hosts
 description: Grow from one monitored container to more services and machines, all reporting to the same dashboard.
 ---
 
-Adding Sounding to another container takes the same two lines in its `Dockerfile` and the same connection string.
+Adding Sounding to another container takes the same two lines in its `Dockerfile` and the same destination.
 Once your first container reports, bring in the worker beside it, another Compose project, or a second machine.
-You keep the same dashboard: every monitored container reports to the same PostgreSQL database.
+You keep the same dashboard: every monitored container reports to it.
 
 Choose the next step that matches your setup:
 
@@ -20,18 +20,18 @@ every node of the cluster can report to the same dashboard.
 
 1. Add the two Sounding lines to the service's `Dockerfile`, as in
    [add Sounding to your application](../deployment/docker-compose.md#1-add-the-agent-to-your-image).
-2. Add `<<: *sounding` to the service's `environment`, so it reports to the **same database** as the dashboard. Use
+2. Add `<<: *sounding` to the service's `environment`, so it reports to the **same dashboard**. Use
    the same `SOUNDING_HOST_DISPLAY_NAME` as the other containers on this machine.
 3. Rebuild and deploy the service as usual.
 4. Open the host in the dashboard. Find both services and check that the new container has live figures.
 
 ### Use a separate Compose project
 
-The `db` service name only works for containers on the same Docker network. For a second Compose project on the
-same machine, connect its monitored service to the database's network.
+The `dashboard` service name only works for containers on the same Docker network. For a second Compose project on
+the same machine, connect its monitored service to the dashboard's network.
 
 For the stack from [the Docker Compose guide](../deployment/docker-compose.md), add this at the top level of the Compose file that runs
-`db` to give its default network a shared name:
+`dashboard` to give its default network a shared name:
 
 ```yaml title="Dashboard compose.yaml"
 networks:
@@ -47,7 +47,7 @@ services:
   worker:
     build: .
     environment:
-      SOUNDING_CONNECTION_STRING: "Host=db;Database=sounding;Username=sounding;Password=${SOUNDING_DB_PASSWORD}"
+      SOUNDING_OTLP_ENDPOINT: http://dashboard:4318
       SOUNDING_HOST_DISPLAY_NAME: my-host
     networks:
       - default
@@ -59,27 +59,25 @@ networks:
     external: true
 ```
 
-The other project needs its own `.env` with `SOUNDING_DB_PASSWORD` set to the database's password. Compose doesn't
-automatically read the first project's `.env`. Keep both files out of version control.
-
-From the other project's folder, run `docker compose up -d --build worker`. It uses the same database and appears
+From the other project's folder, run `docker compose up -d --build worker`. It reports to the same dashboard and appears
 under the same **my-host** in the dashboard.
 
 ## Add another machine
 
 You don't need another dashboard. Reuse your images with Sounding already added, and point their
-`SOUNDING_CONNECTION_STRING` to a database reachable from the new machine.
+`SOUNDING_OTLP_ENDPOINT` to the dashboard's OTLP port at an address the new machine can reach.
 
-The quick-start `db` service has no published port, and its Docker service name isn't an address another machine
-can use. Arrange database access first, following [protect the connection](../operate/set-up-the-database.md#protect-the-connection),
-then use its reachable address in the connection string.
+The quick-start `dashboard` service doesn't publish port `4318`, and its Docker service name isn't an address another
+machine can use. Publish the port on an address only your machines reach, such as `"10.0.0.5:4318:4318"`, and keep
+it off the internet: see [protect the OTLP port](../operate/secure-sounding.md#protect-the-otlp-port). Then use that
+address, such as `http://10.0.0.5:4318`.
 
 Set `SOUNDING_HOST_DISPLAY_NAME` to a readable name for the new machine, using the **same value** for every
 container on it. Once they report, check that the dashboard lists the new host with its containers.
 
-On each machine, agents coordinate automatically so each host resource is reported once; different eligible
-containers can report core figures, network, disk space and GPUs. Another eligible container can take over when a
-reporting agent's database session ends. See [how Sounding works](../concepts/how-sounding-works.md#the-agent).
+On each machine, every container that reports the host sends its figures, and the dashboard keeps one copy;
+different containers can supply the network, disk space and GPUs. If the container that supplied them stops
+reporting, the dashboard takes them from another one. See [how Sounding works](../concepts/how-sounding-works.md#the-agent).
 
 Names label hosts; IDs keep their history together. For keeping the same host identity across reboots, see
 [host identity](../concepts/hosts-and-containers.md#identity).

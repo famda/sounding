@@ -4,10 +4,10 @@ description: How Sounding names nodes and containers, follows calls through Serv
 ---
 
 Sounding shows your containers' resource use, processes, and network activity, grouped by node. An agent runs inside
-each container you monitor and sends its figures to PostgreSQL. You can also add a node agent for the node's network,
-disks, and GPUs.
+each container you monitor and sends its figures to the dashboard, which keeps them in PostgreSQL. You can also add a
+node agent for the node's network, disks, and GPUs.
 
-![Each node runs your pods, with an agent in each container, and a node agent. Every agent writes to PostgreSQL; the dashboard reads it.](../../assets/kubernetes.svg)
+![Each node runs your pods, with an agent in each container, and a node agent. Every agent sends to the dashboard over OTLP; the dashboard keeps the figures in PostgreSQL.](../../assets/kubernetes.svg)
 
 ## The parts
 
@@ -46,7 +46,7 @@ from the Downward API, and the container's name. See
   name either, each run of the container is a new container, and its history doesn't carry over a restart.
 
 Node names, pod names, and addresses are only unique within a cluster. Sounding doesn't tell clusters apart: give each
-cluster its own database, or make sure their node names and address ranges don't overlap.
+cluster its own dashboard and database, or make sure their node names and address ranges don't overlap.
 
 ## Calls between services
 

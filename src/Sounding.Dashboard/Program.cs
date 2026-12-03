@@ -5,16 +5,22 @@ using Sounding.Dashboard.Api.Endpoints;
 using Sounding.Dashboard.Application.Common;
 using Sounding.Dashboard.Application.Network;
 using Sounding.Dashboard.Mcp;
+using Sounding.Dashboard.Otlp;
 using Wolverine;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Configuration.AddEnvironmentVariables(prefix: "SOUNDING_");
+builder.WebHost.UseUrls(OtlpEndpoints.Urls(builder.Configuration));
 
 builder.Services.Configure<DashboardOptions>(builder.Configuration);
 builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(
     builder.Configuration["CONNECTION_STRING"]
     ?? throw new InvalidOperationException("SOUNDING_CONNECTION_STRING is not configured")));
 builder.Services.AddSingleton<FleetRepository>();
+builder.Services.AddSingleton<TickWriter>();
+builder.Services.AddSingleton<LogsIngest>();
+builder.Services.AddSingleton<CaptureSignal>();
+builder.Services.AddRequestDecompression();
 builder.Services.AddSingleton<Broadcaster<FleetView>>();
 builder.Services.AddSingleton<FleetSnapshot>();
 builder.Services.AddSingleton<NetworkReader>();
@@ -55,7 +61,9 @@ builder.Services.PostConfigure<McpServerOptions>(PortableSchemas.Apply);
 
 var app = builder.Build();
 
+app.UseOtlpPort();
 app.UseExceptionHandler();
+app.UseRequestDecompression();
 app.UseSameOriginWrites();
 // Empty error responses (unknown route, wrong method) get a Problem Details body for clients that accept JSON.
 app.UseStatusCodePages();
@@ -76,6 +84,7 @@ app.UseSwaggerUI(options =>
     options.DocumentTitle = "Sounding API";
 });
 app.MapMcp("/mcp");
+app.MapOtlp();
 
 app.MapGet("/healthz", () => Results.Ok("ok"));
 app.MapGet("/readyz", (FleetFreshness freshness) => freshness.IsReady

@@ -1,5 +1,22 @@
 using Microsoft.Extensions.Options;
-using Npgsql;
+
+// The destination is read before anything else, then every OTEL_* variable leaves the process: the application's
+// settings must not change what the agent sends, nor reach the OpenTelemetry SDK, which reads some of them itself.
+OtlpDestination destination;
+try
+{
+    destination = OtlpDestination.Resolve(Environment.GetEnvironmentVariable);
+}
+catch (OtlpConfigurationException ex)
+{
+    using var loggers = LoggerFactory.Create(static l => l.AddConsole());
+    loggers.CreateLogger("Sounding.Agent").LogError("Not reporting: {Problem}", ex.Message);
+    return 1;
+}
+finally
+{
+    OtlpDestination.RemoveOtelVariables();
+}
 
 // No appsettings file or reload watchers: configuration comes from the environment only.
 var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { Args = args });
@@ -11,20 +28,7 @@ builder.Services.Configure<AgentOptions>(builder.Configuration);
 builder.Services.PostConfigure<AgentOptions>(o => o.CgroupPath = CgroupLocation.Resolve(o.CgroupPath, o.ProcPath));
 
 builder.Services.AddSingleton(sp => HostIdentity.Create(sp.GetRequiredService<IOptions<AgentOptions>>().Value));
-builder.Services.AddSingleton(_ =>
-{
-    var database = new NpgsqlSlimDataSourceBuilder(builder.Configuration["CONNECTION_STRING"]
-        ?? throw new InvalidOperationException("SOUNDING_CONNECTION_STRING is not configured"));
-    // Managed PostgreSQL services require TLS; with the default SSL Mode (Prefer) a server without it still works.
-    database.EnableTransportSecurity();
-    // The same few statements run every tick: prepared once, then only their parameters are sent.
-    if (database.ConnectionStringBuilder.MaxAutoPrepare == 0)
-    {
-        database.ConnectionStringBuilder.MaxAutoPrepare = 16;
-    }
-
-    return database.Build();
-});
+OtlpReporter.AddTo(builder, destination);
 
 builder.Services.AddSingleton<CpuSampler>();
 builder.Services.AddSingleton<MemorySampler>();
@@ -40,17 +44,19 @@ builder.Services.AddSingleton<GpuMeterSampler>();
 builder.Services.AddSingleton<ProcessSampler>();
 builder.Services.AddSingleton<TrafficSampler>();
 builder.Services.AddSingleton<LogSampler>();
-builder.Services.AddSingleton<AgentConnection>();
-builder.Services.AddSingleton<HostLeadership>();
-builder.Services.AddSingleton<AgentRepository>();
 builder.Services.AddSingleton<ExitReport>();
 
+builder.Services.AddSingleton<CaptureChannel>();
+builder.Services.AddHostedService(static sp => sp.GetRequiredService<CaptureChannel>());
 builder.Services.AddHostedService<AgentService>();
 
 var app = builder.Build();
+var log = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Sounding.Agent");
 if (app.Services.GetRequiredService<HostIdentity>().Warning is { } identityWarning)
 {
-    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Sounding.Agent").LogWarning("{Warning}", identityWarning);
+    log.LogWarning("{Warning}", identityWarning);
 }
 
+log.LogInformation("Sending to {Endpoint}", destination.Logs.Endpoint.GetLeftPart(UriPartial.Path));
 app.Run();
+return 0;

@@ -20,4 +20,6 @@ public static class SoundingJson
 [JsonSerializable(typeof(NetworkStats))]
 [JsonSerializable(typeof(GpuStats))]
 [JsonSerializable(typeof(IReadOnlyList<DiskVolume>))]
+[JsonSerializable(typeof(TickRecord))]
+[JsonSerializable(typeof(CaptureOrder))]
 public sealed partial class SoundingJsonContext : JsonSerializerContext;

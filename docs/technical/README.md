@@ -15,6 +15,7 @@ them to a web dashboard. See [product documentation](../product/README.md) for u
 | pgAdmin (dev tool) | `dpage/pgadmin4:9.19`, desktop mode (no sign-in), Sounding's database registered |
 | Chat (dev tool) | Open WebUI `ghcr.io/open-webui/open-webui:v0.13.3` with Ollama `ollama/ollama:0.40.16` and `qwen3.5:9b` |
 | Database | PostgreSQL 18 |
+| Tests | xUnit v3 4.0 (`xunit.v3`), run in Docker against PostgreSQL 18 |
 | Documentation site | Next.js 16 static export; Node.js 24 in Docker |
 | Screenshot automation | Playwright 1.56.1 in Docker |
 
@@ -28,10 +29,11 @@ them to a web dashboard. See [product documentation](../product/README.md) for u
 | [Screenshot capture](../product/screenshots/compose.yaml) | Ephemeral `db`, `dashboard`, `capture` | Internal network only |
 | [Documentation site](../product/site/compose.yaml) | One-shot `build`; background `preview` | <http://localhost:4321/sounding/> |
 
-Agents write to PostgreSQL; the dashboard owns its schema and retention (see [Database](architecture.md#database)), reads the database and sends Server-Sent Events to browsers. It also
+Agents send their ticks over OTLP to the dashboard's port 4318 (published on the host in the solution stack, for agents
+outside it); the dashboard stores them in PostgreSQL, owns its schema and retention (see [Database](architecture.md#database)), reads the database and sends Server-Sent Events to browsers. It also
 serves the same data to other applications over REST and to AI agents over MCP; see
 [Dashboard API and MCP server](api.md).
-These stacks do not configure an OpenTelemetry collector or Aspire dashboard.
+These stacks run no OpenTelemetry Collector: the agents send to the dashboard directly.
 
 ### Samples
 
@@ -73,16 +75,16 @@ flowchart LR
 ### Kubernetes sample
 
 Plain manifests in [samples/kubernetes](../../samples/kubernetes/), applied with `kubectl apply -f samples/kubernetes/`
-after creating the `sounding-db` secret and a `sounding-agent` secret in each namespace. The procedure is the product
+after creating the `sounding` namespace with the `sounding-db` and `sounding-dashboard` secrets. The procedure is the product
 [Kubernetes demo](../product/content/get-started/kubernetes-demo.md); the guide for a reader's own workloads is
 [Set up Sounding on Kubernetes](../product/content/deployment/kubernetes.md). The documentation site publishes the
 folder as `downloads/sounding-kubernetes.zip`, so neither needs a clone.
 
 | File | Contents |
 | --- | --- |
-| [sounding.yaml](../../samples/kubernetes/sounding.yaml) | `sounding` namespace enforcing the restricted Pod Security Standard (every pod non-root, read-only root filesystem, all capabilities dropped, no service-account token). PostgreSQL StatefulSet (user 70, 5 GiB claim, needs a default StorageClass) with a NetworkPolicy admitting only the dashboard and namespaces labelled `sounding-agents=true`. Dashboard (`dashboard-latest`, `imagePullPolicy: Always`): two replicas spread across nodes with a PodDisruptionBudget, `/readyz` and `/healthz` probes, requests and memory limits, and a NetworkPolicy that admits no pod traffic where the network plugin enforces it (`port-forward` still works). |
-| [node-agent.yaml](../../samples/kubernetes/node-agent.yaml) | Optional. `sounding-node` namespace (`pod-security.kubernetes.io/enforce: privileged`, labelled `sounding-agents=true`) and the `node-agent` DaemonSet (root, `SYS_PTRACE`, node `/proc`, `/sys` and `/` read-only). Its own namespace keeps privileged admission away from Sounding's and the application's namespaces. |
-| [demo.yaml](../../samples/kubernetes/demo.yaml) | `demo` namespace (labelled `sounding-agents=true`): `web` (nginx, Service) and `client` (busybox calling `http://web/` every 2 s), 2 replicas each, spread one per node with a control-plane toleration and a topology spread constraint, images built from [web](../../samples/kubernetes/web/Dockerfile) and [client](../../samples/kubernetes/client/Dockerfile) with the agent inside. A `sounding-agent` ConfigMap sets `SOUNDING_SAMPLE_HOST=false` and kind's ranges in `SOUNDING_CLUSTER_NETWORKS`. Docker Desktop's kind nodes don't see local images: the demo imports them with `ctr -n k8s.io images import` on each node. |
+| [sounding.yaml](../../samples/kubernetes/sounding.yaml) | `sounding` namespace enforcing the restricted Pod Security Standard (every pod non-root, read-only root filesystem, all capabilities dropped, no service-account token). PostgreSQL StatefulSet (user 70, 5 GiB claim, needs a default StorageClass) with a NetworkPolicy admitting only the dashboard. Dashboard (`dashboard-latest`, `imagePullPolicy: Always`, connection string from the `sounding-dashboard` secret, Service ports `http` 8080 and `otlp` 4318): two replicas spread across nodes with a PodDisruptionBudget, `/readyz` and `/healthz` probes, requests and memory limits, and a NetworkPolicy that admits only namespaces labelled `sounding-agents=true`, on 4318 only, where the network plugin enforces it (`port-forward` still works). |
+| [node-agent.yaml](../../samples/kubernetes/node-agent.yaml) | Optional. `sounding-node` namespace (`pod-security.kubernetes.io/enforce: privileged`, labelled `sounding-agents=true`) and the `node-agent` DaemonSet (`SOUNDING_OTLP_ENDPOINT=http://dashboard.sounding:4318`, root, `SYS_PTRACE`, node `/proc`, `/sys` and `/` read-only). Its own namespace keeps privileged admission away from Sounding's and the application's namespaces. |
+| [demo.yaml](../../samples/kubernetes/demo.yaml) | `demo` namespace (labelled `sounding-agents=true`): `web` (nginx, Service) and `client` (busybox calling `http://web/` every 2 s), 2 replicas each, spread one per node with a control-plane toleration and a topology spread constraint, images built from [web](../../samples/kubernetes/web/Dockerfile) and [client](../../samples/kubernetes/client/Dockerfile) with the agent inside. A `sounding-agent` ConfigMap sets `SOUNDING_OTLP_ENDPOINT`, `SOUNDING_SAMPLE_HOST=false` and kind's ranges in `SOUNDING_CLUSTER_NETWORKS`. Docker Desktop's kind nodes don't see local images: the demo imports them with `ctr -n k8s.io images import` on each node. |
 | [gpu/](../../samples/kubernetes/gpu/node-agent.yaml) | Docker Desktop's NVIDIA GPU: `install-gpu-driver.ps1` copies the WSL driver files Docker injects with `--gpus` to `/opt/wsl-gpu` on each node; `node-agent.yaml` replaces the node agent in `sounding-node` with a privileged one that mounts them and `/dev/dxg` (no device plugin supports WSL). |
 
 Every monitored container in these manifests sets `SOUNDING_HOST_ID` (`spec.nodeName`), `SOUNDING_POD_NAMESPACE`,
@@ -121,9 +123,57 @@ and samples. See [evals](../../evals/README.md). It does not need or touch the d
 
 ## Tests
 
-There is no application test stack or `platform-test-runner` service yet. The `test` command and its template options
-(`all`, `unit`, `e2e`, `-SlowMo`, `-NoVideo`, `-Keep`, `-NoBuild`) are reserved; they cannot currently run a suite.
-The test project name is `sounding-test`, separate from other solutions.
+`.\platform.ps1 test` runs the suite in the Compose project `sounding-test`: [docker-compose.yml](../../docker-compose.yml)
+with [docker-compose.test.yml](../../docker-compose.test.yml) and the committed `example.env`. Nothing is published on
+the host, so it runs beside the development stack; PostgreSQL keeps its data in memory with `fsync` off. The stack is
+reset before and removed after each run (`-Keep` leaves it up). Results go to `test-results/` as TRX files.
+
+| Command | Runs |
+| --- | --- |
+| `test`, `test all` | Every .NET test project; E2E once `tests/e2e` exists |
+| `test unit` | Every .NET test project (unit and integration) |
+| `test e2e` | Fails: there are no E2E tests yet |
+| `-Host` | Also the tests marked `[Trait("Requires", "host")]` (tied to this machine) |
+| `-Gpu` | Also the tests marked `[Trait("Requires", "gpu")]`; adds [docker-compose.test.gpu.yml](../../docker-compose.test.gpu.yml), and refuses to start without an NVIDIA GPU |
+
+The `platform-test-runner` service ([tests/Dockerfile](../../tests/Dockerfile)) builds the test projects into its image
+and runs [tests/run-tests.sh](../../tests/run-tests.sh), which runs each project's xUnit executable. For a focused run,
+start the database and pass xUnit's own options after the suite (`--use-aliases` lets the test stack's collector
+reach the runner as `test-runner`); `--repeat` runs it several times, stopping at the
+first failure (a new or changed test runs 20 times before it is committed):
+
+```powershell
+$test = 'compose', '--env-file', 'example.env', '-p', 'sounding-test', '-f', 'docker-compose.yml', '-f', 'docker-compose.test.yml'
+docker @test up -d db
+docker @test run --rm --use-aliases --build platform-test-runner ./run-tests.sh --repeat 20 unit -class '*RegistrationTests'
+docker @test down --volumes
+```
+
+[tests/Sounding.Agent.Tests](../../tests/Sounding.Agent.Tests) covers the agent's sending side without a network: resolving
+the destination from `SOUNDING_OTLP_*` and `OTEL_EXPORTER_OTLP_*`, headers and PEM certificates on its requests, what
+counts as delivered (HTTP status and `grpc-status`), the `TickBuffer`, and the gauges `AgentMetrics` registers (read
+through a `MeterListener`).
+
+[tests/Sounding.IntegrationTests](../../tests/Sounding.IntegrationTests) checks what agents' ticks (`TickRecord`)
+become in PostgreSQL through the dashboard's `TickWriter`, and what the dashboard's queries return from them:
+registration and restarts, container, process and host samples, one agent's copy of each host part, events, ticks sent
+twice, `NOTIFY`, stops and packet captures; also the tick contract and the schema migrations. Each test class gets its
+own database, copied from a template the dashboard's migrations and partition maintenance built once per run; each
+test uses its own host and container ids. Tests poll with a deadline instead of sleeping. The `Otlp` tests run the dashboard in-process on
+Kestrel (`DashboardServer`, through `WebApplicationFactory`) and send to it with the agent's own sending side
+(`AgentSender`: the OpenTelemetry SDK, `TickBuffer` and `TickSender`): the receiver's answers (415, 413, 400, 503,
+partial success, port routing), ticks stored end to end, and the capture channel. The OTLP port is fixed at 4318, so
+those tests share the `OTLP port` collection and run one dashboard at a time; `AgentRecordsTests` checks the records
+and gauges any OTLP receiver gets, against a stand-in receiver, including that processes which left the samples are
+forgotten rather than overflowing the SDK's series limit, that the gauges reserve little memory, and that they go only
+once the destination answers the capture poll without the dashboard's `Sounding-Dashboard` header and with a status
+below 500 (the stand-in answers 404 without the header unless a test says otherwise).
+`CaptureChannelTests` also checks that an agent sending straight to the dashboard sends it no gauges.
+`CollectorTests` send through the test stack's OpenTelemetry Collector
+([tests/collector.yaml](../../tests/collector.yaml), set up as the product documentation
+tells readers to): the dashboard stores the ticks, another tool (a stand-in on port 4319) gets events and gauges but no
+ticks, gRPC, and captures through `SOUNDING_DASHBOARD_URL`. `MutualTlsTests` send to an in-process HTTPS receiver that
+requires a client certificate, with certificates the test creates.
 
 Documentation generation captures documentation screenshots and runs the site build checks: TypeScript compilation,
 static export, and generated route/link/anchor/asset/redirect checks. The site has no unit tests for now.
@@ -157,7 +207,8 @@ Signatures can be checked with
 ## Security model
 
 The dashboard has no built-in authentication, and neither do its REST API (`/api/v1`) and MCP endpoint (`/mcp`): anyone
-who reaches port 8080 can read everything and request packet captures over REST. MCP tools are read-only. Keep the
+who reaches port 8080 can read everything and request packet captures over REST, and anyone who reaches port 4318 can
+send data to the dashboard. MCP tools are read-only. Keep the
 samples and dashboard private; the docs preview, pgAdmin and MCP Inspector bind only to loopback. On Kubernetes the
 [sample's NetworkPolicy](../../samples/kubernetes/sounding.yaml) stands in for loopback binding where the network plugin enforces it. Store local settings in the
 untracked `.env` file.

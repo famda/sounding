@@ -17,7 +17,7 @@ x-faulty: &faulty
       ENTRYPOINT ["/opt/sounding/run", "python", "-c"]
   profiles: [faults]
   environment:
-    SOUNDING_CONNECTION_STRING: "Host=db;Database=sounding;Username=sounding;Password=${SOUNDING_DB_PASSWORD:?run with --env-file .env}"
+    SOUNDING_OTLP_ENDPOINT: http://dashboard:4318
     SOUNDING_HOST_DISPLAY_NAME: ${SOUNDING_HOST_DISPLAY_NAME:-}
   volumes:
     - /proc:/host/proc:ro

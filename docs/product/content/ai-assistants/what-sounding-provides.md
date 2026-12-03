@@ -1,122 +1,98 @@
 ---
 title: What Sounding provides
-description: See how Sounding turns a question into an investigation, with read-only tools, guided prompts and measured evidence.
+description: Follow a restart investigation and see how an assistant uses Sounding's tools, prompts, and resources.
 ---
 
-You don't need to know a tool name to ask why a service is failing. Sounding gives your assistant ways to find
-problems, follow them to the affected service, and check an explanation against measurements. The assistant
-does the reasoning; Sounding supplies the evidence.
+Your worker keeps restarting. By the time you look, it's running again. An assistant connected to Sounding can
+look at what happened before the restart instead of guessing from the container's current state. You don't need
+to know a tool name to get started.
 
 ## From question to evidence
 
-For a question such as "Why does worker keep restarting?", an investigation can follow this path:
+Ask, "Why does `worker` keep restarting? Show me the evidence and tell me what you can't confirm."
 
-1. **Find the symptom.** `diagnose` reports the restarts, how the container stopped, and a suggested next lookup.
-2. **Look for an explanation.** `get_process_trends` shows which process uses memory and whether it is growing.
-3. **Check the conclusion.** `check` can ask whether the container was killed for running out of memory. It returns
-   the evidence, including when the cause is only likely or cannot be determined.
+The assistant can start with `diagnose` to find the restarts and the last reported exit reason. If the results
+point to memory, `get_process_trends` shows whether one process was using more memory over time. That can narrow
+your search to a process, but growth on its own doesn't show what killed it.
 
-The path depends on the findings: failing requests call for a dependency trace, not a memory investigation.
-[Try the memory leak tutorial](tutorial-find-a-memory-leak.md) to see a complete example.
+The assistant can then use `check` to ask whether the worker was killed for running out of memory. Look for an
+answer that ties the conclusion to measurements and times. If the data only suggests a cause, the answer should
+say so. For a complete investigation you can run yourself, [try the memory leak tutorial](tutorial-find-a-memory-leak.md).
 
 ## What your assistant receives
 
-| Feature | What it is | Supported by |
-|---|---|---|
-| [Tools](#tools) | Lookups the assistant runs to answer your questions. | Every MCP assistant |
-| [Instructions](#instructions) | A short guide to investigating, sent when the assistant connects. | Most assistants |
-| [Prompts](#prompts) | Ready-made investigations you start yourself. | Some assistants, such as Claude Desktop and VS Code |
-| [Resources](#resources) | Reference material you can attach to a conversation. | Some assistants |
-
-Without prompts or resources, an assistant still does everything with the tools: just ask in your own words.
+The [MCP](https://modelcontextprotocol.io) connection gives your assistant read-only tools for looking up monitoring
+data. Sounding also sends investigation guidance. Some assistants let you pick a ready-made prompt or attach a
+resource; if yours doesn't, you can still ask the same questions in your own words.
 
 ## Tools
 
-Ask in your own words and your assistant can run the lookups below. Each tool reads monitoring data. Your assistant
-may ask your permission before using one.
+Use the tool names below when you want to understand which lookup an assistant ran. In ordinary use, describe
+the problem and the time it happened rather than giving the assistant a list of tools to call.
 
-**Find what's wrong**
-
-| Tool | What it answers |
+| To answer | Look for |
 |---|---|
-| `diagnose` | What's wrong now, most serious first, and what to look at next. |
-| `trace_failure` | Which service, along a chain of calls, causes a failure. |
-| `what_changed` | What changed recently, including problems that are already over. |
-| `check` | Yes, no, or unknown to one question, such as "is its memory growing?", with the evidence. |
+| What's wrong right now, and what should we check next? | `diagnose` |
+| Where does a failing request lead? | `trace_failure` |
+| What changed, even if the problem is already over? | `what_changed`, `get_timeline`, `get_events` |
+| Is a specific explanation supported by the evidence? | `check` |
+| How did one period differ from another? | `compare_periods` |
+| Are containers competing for host resources? | `get_host_contention` |
+| Which services call one another, and are those calls failing? | `get_dependencies` |
 
-**Look closer**
+Once the assistant knows where to look, it can read the details:
 
-| Tool | What it answers |
+| To see | Look for |
 |---|---|
-| `get_timeline` | What happened to a container or host, in order. |
-| `compare_periods` | What is different now from before. |
-| `get_host_contention` | Whether a machine is short of CPU, memory or disk, and who takes most. |
-| `get_dependencies` | Which services call which, and how many calls fail. |
-| `get_events` | Restarts, stops, out-of-memory kills, new ports and destinations. |
+| The machines and their latest figures | `list_hosts`, `get_host` |
+| The containers and their current state | `list_containers`, `get_container` |
+| Host or container figures over time | `get_metrics` |
+| Busy processes, memory growth, or what ran at a given time | `get_process_trends`, `get_processes` |
+| Open ports, peers, and connections with problems | `get_network`, `get_connections` |
+| Recent application output | `get_logs` |
+| What fills a container's disk, and when it may be full | `get_storage` |
 
-**Read the figures**
-
-| Tool | What it answers |
-|---|---|
-| `list_hosts`, `get_host` | Your machines and their latest figures. |
-| `list_containers`, `get_container` | Your containers, or everything about one of them. |
-| `get_metrics` | How a container or host behaved over a period. |
-| `get_process_trends`, `get_processes` | The busiest processes, those whose memory grows, or what ran at a given time. |
-| `get_network`, `get_connections` | Open ports, who a container talks to, and connections with problems. |
-| `get_logs` | A container's most recent output. |
-| `get_storage` | What fills a container's disk, and when it will be full. |
-
-Tools that look at one container or host take a `target`: its name as you see it on the dashboard. A name that
-matches several containers is an error, so the assistant asks you which one you mean.
+When a tool needs a host or container, use the name you see in the dashboard. If more than one matches, tell
+the assistant which one you mean.
 
 ## Instructions
 
-Sounding tells a connecting assistant how to investigate: start with `diagnose`, follow a failure to the service
-behind it, quote numbers and UTC times, and stop once there is enough evidence to answer. Its guidance aims for
-three to five lookups, not an exhaustive tour of every container.
+When the assistant connects, Sounding gives it guidance on how to investigate. Start with the symptom, follow
+the evidence, and stop once there's enough to answer. A useful answer names the affected service, quotes figures
+and UTC times, and says what the data couldn't confirm.
 
-Sounding reports facts, and says what it doesn't know:
-
-- **Not reporting isn't down.** A container whose agent went silent may still be running. Sounding calls it
-  unreachable only when its callers' requests fail.
-- **Healthy means now.** `diagnose` checks current problems with the last 15 minutes of events for context.
-  Look for problems that are already over in `what_changed`, `get_timeline` and `get_events`.
-- **Busy isn't broken.** Full GPU memory or a short CPU burst is a problem only once something fails or slows down.
-- **Partial answers say so.** An answer that couldn't look at everything says what it left out.
+**Healthy** describes now, not what happened earlier. `diagnose` uses recent events for context; for an incident
+that's already over, ask what changed during that period. **Not reporting** alone doesn't mean a container is
+down. Callers failing to get a response are separate evidence. Likewise, a brief CPU burst or full GPU memory
+isn't by itself evidence that a workload slowed or failed.
 
 ## Prompts
 
-Prompts start an investigation for you. The assistant answers with the cause, the evidence, the impact, what to do,
-and what remains uncertain.
+If your assistant displays MCP prompts, you can start an investigation by choosing one:
 
-| Prompt | Use it to | You fill in |
+| Prompt | When to use it | What you supply |
 |---|---|---|
-| `investigate` | Find the cause of a problem you describe. | The problem, and optionally the container and when it started. |
-| `check_health` | Check everything and explain the most important problems. | Nothing. |
-| `review_container` | Check one container's health, limits and dependencies. | The container. |
+| `investigate` | Something is failing or slow | The problem, and optionally the container and when it started |
+| `check_health` | You want a check across the fleet | Nothing |
+| `review_container` | You want to check one container's health, limits, and dependencies | The container |
 
-While you fill in a prompt, your assistant suggests your container and host names.
+Sounding can suggest host and container names while you fill in a prompt, if your assistant supports suggestions.
 
 ## Resources
 
-| Resource | What it contains |
-|---|---|
-| Metrics reference | What each figure means, and which values point to a problem. |
-| Events reference | What each event means. |
-| Host, Container | The latest figures of one host or container. |
+Resources give your assistant something to refer to while it answers. The **Metrics reference** and
+**Events reference** explain the figures and event names. The **Host** and **Container** resources give
+the latest figures for one machine or container. Tools are still what the assistant uses to make a fresh lookup.
 
 ## Explore it in the MCP Inspector
 
-To see everything on this page for yourself, open Sounding in the
-[MCP Inspector](https://github.com/modelcontextprotocol/inspector), a separate project from the Model Context
-Protocol: you browse the tools, prompts and resources, and run them by hand.
+This exercise is optional. If you want to see exactly what a tool returns, the
+[MCP Inspector](https://github.com/modelcontextprotocol/inspector) lets you run it directly, without a model.
+Add this fragment to the `compose.yaml` that runs the dashboard. The example uses Compose's inline config
+support and assumes the dashboard service is named `dashboard`. The Inspector's port is published on loopback only.
 
-Add it to the `compose.yaml` that runs the dashboard (Docker Compose 2.23 or later):
-
-```yaml title="compose.yaml"
+```yaml title="compose.yaml (fragment)"
 services:
-  # ...your existing services, including dashboard...
-
   mcp-inspector:
     image: ghcr.io/modelcontextprotocol/inspector:2.15.0
     ports: ["127.0.0.1:6274:6274"]
@@ -134,22 +110,24 @@ configs:
       {"mcpServers": {"sounding": {"type": "streamable-http", "url": "http://dashboard:8080/mcp"}}}
 ```
 
-Start it:
+With the dashboard running, start the Inspector:
 
-```bash
+```sh
 docker compose up -d mcp-inspector
 ```
 
-Open <http://localhost:6274> and switch **sounding** on. Then open **Tools**, select one, and select
-**Execute Tool**:
+Open [http://localhost:6274](http://localhost:6274), switch **sounding** on, then choose **Tools → diagnose →
+Execute Tool**. Look for the affected container and the suggested next lookup.
 
 ![The MCP Inspector running Sounding's diagnose tool](../../assets/mcp-inspector-tools.png)
 
-**Prompts** shows the plan each prompt gives the assistant:
+Open **Prompts → investigate** to see how Sounding describes an investigation to the assistant:
 
 ![The MCP Inspector showing the investigate prompt](../../assets/mcp-inspector-prompt.png)
 
+When you're done, `docker compose stop mcp-inspector` stops the Inspector without stopping Sounding.
+
 ## Next steps
 
-- [Set up a local model](set-up-a-local-model.md)
-- [Tutorial: find a memory leak](tutorial-find-a-memory-leak.md)
+[Connect your assistant](connect-an-ai-assistant.md) or [try the memory leak tutorial](tutorial-find-a-memory-leak.md)
+to see which evidence holds up when a worker restarts.

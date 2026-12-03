@@ -1,0 +1,4 @@
+# Added by .\platform.ps1 test -Gpu: the test runner gets the host's NVIDIA GPUs.
+services:
+  platform-test-runner:
+    gpus: all

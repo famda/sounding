@@ -24,18 +24,21 @@ The product documentation is published at **<https://famda.github.io/sounding/>*
 - **Deployment:** [Docker Compose](content/deployment/docker-compose.md),
   [Kubernetes](content/deployment/kubernetes.md), [Aspire](content/deployment/aspire.md).
 - **Operate:** [Set up the database](content/operate/set-up-the-database.md),
-  [Secure Sounding](content/operate/secure-sounding.md), [Upgrade Sounding](content/operate/upgrade-sounding.md),
+  [Use your OpenTelemetry tools](content/operate/opentelemetry-tools.md), [Secure Sounding](content/operate/secure-sounding.md),
+  [Upgrade Sounding](content/operate/upgrade-sounding.md),
   [Remove Sounding](content/operate/remove-sounding.md), and the host and permission guides in
   [content/operate](content/operate/).
 - **Concepts:** [How Sounding works](content/concepts/how-sounding-works.md),
   [Sounding on Kubernetes](content/concepts/kubernetes.md), and the other pages in
   [content/concepts](content/concepts/).
-- **Reference:** [Configuration](content/reference/configuration.md), [REST API](content/reference/api.md), [Metrics](content/reference/metrics.md),
+- **Reference:** [Configuration](content/reference/configuration.md), [REST API](content/reference/api.md),
+  [Metrics](content/reference/metrics.md),
   [Events](content/reference/events.md).
 - **Troubleshooting:** [Troubleshoot](content/troubleshooting/troubleshoot.md), [FAQ](content/troubleshooting/faq.md).
 
 ## Images
 
 The agent and dashboard are published to [`famda/sounding`](https://hub.docker.com/r/famda/sounding) on Docker Hub as
-`agent-latest` and `dashboard-latest`, plus `agent-<commit>` and `dashboard-<commit>` for each build. See
+`agent-latest` and `dashboard-latest`, plus `agent-<version>` and `dashboard-<version>` for each release and
+`agent-sha-<commit>` and `dashboard-sha-<commit>` for each build. See
 [Upgrade Sounding](content/operate/upgrade-sounding.md#choose-an-image-tag).

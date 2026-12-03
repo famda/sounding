@@ -23,33 +23,39 @@ the last 24 hours.
 Not sure which fits, or whether your setup can run Sounding? [Getting started](get-started/getting-started.md) compares
 the paths and lists the requirements.
 
-![Agents inside your containers send their figures to one database, and the dashboard shows every host and container in your browser.](../assets/how-it-works.svg)
+![Agents inside your containers send their figures over OTLP to the dashboard, which keeps them in PostgreSQL and shows every host and container in your browser.](../assets/how-it-works.svg)
 
 ## How it works
 
 1. **You run the Sounding agent in each container you want to monitor.** The launcher starts the agent and
    runs your application with its existing command.
-2. **Every agent reports to one PostgreSQL database** that you provide. It can run anywhere your containers can reach.
-3. **The dashboard reads that database** and shows every host and container in your browser, updating every second.
+2. **Every agent reports to the dashboard** over OTLP, the OpenTelemetry protocol. The dashboard can run anywhere your
+   containers can reach.
+3. **The dashboard keeps the data in a PostgreSQL database** that you provide, and shows every host and container in
+   your browser, updating every second.
 
-There's no sidecar to deploy, and Sounding doesn't need the Docker socket. The agents send monitoring data only to
-your database.
+There's no sidecar to deploy, and Sounding doesn't need the Docker socket. The agents send monitoring data only to the
+destination you set: your dashboard, or a collector you run.
 
 Each container you want to monitor needs the agent; adding it to one doesn't automatically monitor the others.
 Some host and network details need extra access. See [requirements](get-started/getting-started.md#optional-access).
 
 ## What you can see
 
-| Area | What it answers |
-|---|---|
-| **[CPU](dashboard/investigate-cpu.md)** | Is the container held back by its limit, or competing for the processor? Which process is busy? |
-| **[Memory](dashboard/investigate-memory.md)** | How close is it to its limit? Is memory growing? Was anything killed for lack of memory? |
-| **[Disk](dashboard/investigate-disk.md)** | Is the disk slow or full? What is filling it? |
-| **[Network](dashboard/investigate-network.md)** | Who does the container talk to? Which requests are slow or failing? Which ports are open? |
-| **[GPU](dashboard/monitor-gpus.md)** | How busy are the NVIDIA cards, and how much does each container use? |
-| **[Events](dashboard/processes-events-and-output.md)** | What happened: restarts, out-of-memory kills, limits reached, new ports and destinations. |
+Sounding adds deeper Linux runtime metrics to the monitoring you already use. Its [metrics](reference/metrics.md)
+go beyond host and container totals: they show resource limits and pressure alongside usage, with detail down to
+individual processes and threads. With packet inspection enabled, Sounding also measures traffic by peer and
+request activity by operation for supported protocols.
 
-You can look at your whole fleet, one host, or one container, and move between them in a click.
+Sounding focuses on the layer between host monitoring and application instrumentation: the running container.
+The agent measures what the workload does from inside the container, without relying on what the application
+reports. That gives you a consistent way to compare workloads across languages and runtimes, even when they
+emit no metrics of their own.
+
+Run the agent in the containers you choose, without modifying application code or deploying a node-wide agent
+for basic container monitoring. Send metrics and events over OTLP to
+[your existing OpenTelemetry stack](operate/opentelemetry-tools.md#your-tools-only), or explore the data in
+Sounding's own dashboard. You don't need to run the dashboard or its database to collect and use the metrics.
 
 ## Supported platforms
 

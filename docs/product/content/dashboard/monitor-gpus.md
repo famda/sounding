@@ -20,7 +20,7 @@ Sounding shows a host's GPUs when one of its containers with Sounding has access
      my-cuda-app:
        image: your-cuda-app-with-sounding
        environment:
-         SOUNDING_CONNECTION_STRING: ${SOUNDING_CONNECTION_STRING}
+         SOUNDING_OTLP_ENDPOINT: http://dashboard:4318
        deploy:
          resources:
            reservations:

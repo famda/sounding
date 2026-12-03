@@ -1,40 +1,51 @@
+using System.Text.Json;
+
 namespace Sounding.Agent.Reporting;
 
-// One tick, ready to write. What is kept over time (the sample, the process history, the host sample, events) stays
-// until it is written; what is only shown as it is now (State, Parts) is let go once a newer tick replaces it.
-public sealed class Tick(
-    DateTimeOffset at,
-    ContainerUsage? usage,
-    string? detail,
-    string? processHistory,
-    string? hostSnapshot,
-    IReadOnlyList<AgentEvent> events,
-    ContainerState state,
-    IReadOnlyDictionary<string, string> parts)
+// One tick, ready to send. Once a newer tick replaces it, what is only shown as it is now (the process list unless
+// kept for history, the network, the host's parts, the latest detail) is let go, and a tick still waiting to be sent
+// is kept as its JSON.
+public sealed class Tick(TickRecord record)
 {
+    private TickRecord? _record = record;
+    private string? _json;
+
     public long Sequence { get; set; }
-    public DateTimeOffset At => at;
-    public ContainerUsage? Usage => usage;
-    public string? Detail => detail;
-    public string? ProcessHistory => processHistory;
-    public string? HostSnapshot => hostSnapshot;
-    public IReadOnlyList<AgentEvent> Events => events;
-    public ContainerState? State { get; private set; } = state;
-    public IReadOnlyDictionary<string, string>? Parts { get; private set; } = parts;
 
-    // Strings count twice their length (UTF-16); the rest is a rough fixed cost.
-    public long Size => 256 + 2L * ((detail?.Length ?? 0) + (processHistory?.Length ?? 0) + (hostSnapshot?.Length ?? 0)
-        + events.Sum(e => e.Message.Length + 16));
+    // Strings count twice their length (UTF-16); the newest tick, not yet serialized, isn't counted.
+    public long Size => _json is null ? 0 : 64 + 2L * _json.Length;
 
-    public void Release()
+    public string Json => _json ??= Serialize(_record!);
+
+    // Returns the change in Size.
+    public long Release(bool buffered)
     {
-        State = null;
-        Parts = null;
+        if (_record is not { } r) return 0;
+        _record = null;
+        if (!buffered)
+        {
+            _json = null;
+            return 0;
+        }
+
+        var before = Size;
+        _json = Serialize(r with
+        {
+            Processes = r.KeepProcesses ? r.Processes : null,
+            Network = null,
+            HostNetwork = null,
+            HostGpu = null,
+            HostDisks = null,
+            Usage = r.Usage is { Detail: { } detail } usage ? usage with { Detail = ContainerDetailSplit.PerSample(detail) } : r.Usage,
+        });
+        return Size - before;
     }
+
+    private static string Serialize(TickRecord record) => JsonSerializer.Serialize(record, SoundingJson.Stored.TickRecord);
 }
 
-// The ticks not yet written, oldest first, bounded in count and memory: while the database can't be reached (or has
-// no schema yet) the agent keeps sampling, and the oldest ticks go first when the bound is reached.
+// The ticks not yet sent, oldest first, bounded in count and memory: while the destination can't be reached the agent
+// keeps sampling, and the oldest ticks go first when the bound is reached.
 public sealed class TickBuffer(int capacity, long maxBytes)
 {
     private readonly Lock _lock = new();
@@ -55,12 +66,11 @@ public sealed class TickBuffer(int capacity, long maxBytes)
         {
             if (_newest is { } previous)
             {
-                previous.Release();
+                _bytes += previous.Release(_ticks.Last?.Value == previous);
             }
 
             tick.Sequence = ++_sequence;
             _ticks.AddLast(tick);
-            _bytes += tick.Size;
             _newest = tick;
             while (_ticks.Count > 1 && (_ticks.Count > capacity || _bytes > maxBytes))
             {
@@ -71,16 +81,25 @@ public sealed class TickBuffer(int capacity, long maxBytes)
         }
     }
 
-    // The oldest ticks, up to max, and the newest one for what is shown as it is now; nothing is removed until Commit.
-    public (List<Tick> History, Tick? Newest) Peek(int max)
+    // The oldest ticks, up to max, as their sequence and JSON; nothing is removed until Commit.
+    public List<(long Sequence, string Json)> Peek(int max)
     {
         lock (_lock)
         {
-            return (_ticks.Take(max).ToList(), _newest);
+            var ticks = new List<(long, string)>(Math.Min(max, _ticks.Count));
+            for (var node = _ticks.First; node is not null && ticks.Count < max; node = node.Next)
+            {
+                var before = node.Value.Size;
+                ticks.Add((node.Value.Sequence, node.Value.Json));
+                // The newest tick's JSON is counted once it's made.
+                _bytes += node.Value.Size - before;
+            }
+
+            return ticks;
         }
     }
 
-    // Removes the ticks written, up to and including that sequence number.
+    // Removes the ticks sent, up to and including that sequence number.
     public void Commit(long sequence)
     {
         lock (_lock)

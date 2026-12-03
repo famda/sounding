@@ -43,5 +43,3 @@ public sealed class ExitReport
             ? new ExitStatus(c >= 0 ? c : null, s > 0 ? s : null, m >= 0 ? m / 1000.0 : null)
             : null;
 }
-
-public sealed record ExitStatus(int? Code, int? Signal, double? StopSeconds);

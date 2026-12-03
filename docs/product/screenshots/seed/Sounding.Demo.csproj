@@ -3,6 +3,6 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\..\..\src\Sounding.Shared\Sounding.Shared.csproj" />
+    <ProjectReference Include="..\..\..\..\src\Sounding.Dashboard\Sounding.Dashboard.csproj" />
   </ItemGroup>
 </Project>

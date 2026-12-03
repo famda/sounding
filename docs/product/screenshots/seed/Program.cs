@@ -3,6 +3,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Npgsql;
+using Sounding.Dashboard.Data;
 using Sounding.Shared;
 
 const long GiB = 1024L * 1024 * 1024;
@@ -51,8 +52,8 @@ await using (var transaction = await connection.BeginTransactionAsync())
     foreach (var container in containers)
     {
         Add(batch, """
-            insert into containers (container_id, host_id, name, started_at, last_seen, process_started_at, processes, network, latest)
-            values ($1, $2, $3, $4, $5, $4, $6::jsonb, $7::jsonb, $8::jsonb)
+            insert into containers (container_id, host_id, name, started_at, last_seen, process_started_at, processes, network, latest, can_capture)
+            values ($1, $2, $3, $4, $5, $4, $6::jsonb, $7::jsonb, $8::jsonb, true)
             """, container.Id, container.Host.Id, standalone ? container.Id : container.Name, started, anchor,
             Json(Processes(container, 360)), Json(Network(container, 360)), Json(Usage(container, 360).Detail!));
     }

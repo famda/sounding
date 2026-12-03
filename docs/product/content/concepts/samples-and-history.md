@@ -30,8 +30,9 @@ Sounding keeps 24 hours of samples, events, and captures by default. The dashboa
 samples an hour at a time, so up to an hour more is kept. While no dashboard runs, nothing is deleted; it catches up
 when one starts. See `SOUNDING_RETENTION_HOURS` in [configuration settings](../reference/configuration.md#history).
 
-If an agent can't reach the database, it holds its samples in memory, by default for 15 minutes, and writes them once
-it can: the charts show no gap. A longer outage leaves a gap for the samples it had to drop.
+If an agent can't reach the dashboard, or the dashboard can't reach its database, the agent holds its samples in
+memory, by default for 15 minutes, and sends them once they can be stored: the charts show no gap. A longer outage
+leaves a gap for the samples it had to drop.
 
 ## Missing values
 
@@ -40,7 +41,7 @@ Not every figure is available on every machine or container. The dashboard shows
 - **–** or **Not available**, with the reason when it's known, when Sounding can't read a value. Kernel versions, virtual
   machines, and container permissions all affect what's readable.
 - **A gap in a chart** when samples are missing, for example while the container was stopped or couldn't reach the
-  database for longer than its agent holds samples in memory.
+  dashboard for longer than its agent holds samples in memory.
 
 Neither means zero. A missing value says nothing about how much of the resource was used.
 

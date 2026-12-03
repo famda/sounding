@@ -37,4 +37,5 @@ public sealed record ContainerState(
     int Restarts = 0,
     int? ExitCode = null,
     int? ExitSignal = null,
-    double? StopSeconds = null);
+    double? StopSeconds = null,
+    bool CanCapture = false);

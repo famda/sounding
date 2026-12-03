@@ -5,6 +5,8 @@ namespace Sounding.Agent.Sampling;
 
 public sealed class GpuMeterSampler(IOptions<AgentOptions> options, ILogger<GpuMeterSampler> logger)
 {
+    internal const int KernelsListed = 20;
+
     private readonly string _directory = options.Value.GpuMeterPath;
     private readonly string _procPath = options.Value.ProcPath;
 
@@ -162,7 +164,7 @@ public sealed class GpuMeterSampler(IOptions<AgentOptions> options, ILogger<GpuM
         var topKernels = _kernelRates
             .Where(k => k.Value.Count > 0)
             .OrderByDescending(k => k.Value.BusyFraction)
-            .Take(20)
+            .Take(KernelsListed)
             .Select(k => new GpuKernel(
                 k.Key,
                 Math.Round(100 * k.Value.BusyFraction, 2),

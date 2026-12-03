@@ -1141,7 +1141,7 @@ function CapturePanel({ c }: { c: Ctx }) {
       })
       .catch(() => setError('The dashboard couldn’t be reached.'));
   };
-  const off = captureOff(c);
+  const off = captureOff(c) ?? (c.w && !c.w.canCapture ? 'its agent can’t reach the dashboard for captures (SOUNDING_DASHBOARD_URL)' : null);
   return (
     <Panel
       icon={<IconNetwork size={14} />} title="Packet capture" help={HELP.capture}

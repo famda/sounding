@@ -42,7 +42,7 @@ Create the demo's `.env` and `compose.yaml`, as in step 1 of
             jobs.append(b"job " * 1048576)  # 4 MiB, never removed
             time.sleep(1)
     environment:
-      SOUNDING_CONNECTION_STRING: "Host=db;Database=sounding;Username=sounding;Password=${SOUNDING_DB_PASSWORD}"
+      SOUNDING_OTLP_ENDPOINT: http://dashboard:4318
       SOUNDING_HOST_DISPLAY_NAME: demo-host
     mem_limit: 128m
     memswap_limit: 128m

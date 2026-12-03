@@ -33,7 +33,7 @@ Save this as `compose.yaml` beside the `.env` file:
 name: sounding-demo
 
 x-sounding: &sounding
-  SOUNDING_CONNECTION_STRING: "Host=db;Database=sounding;Username=sounding;Password=${SOUNDING_DB_PASSWORD}"
+  SOUNDING_OTLP_ENDPOINT: http://dashboard:4318
 
 services:
   db:
@@ -54,7 +54,7 @@ services:
     image: famda/sounding:dashboard-latest
     ports: ["127.0.0.1:8080:8080"]
     environment:
-      <<: *sounding
+      SOUNDING_CONNECTION_STRING: "Host=db;Database=sounding;Username=sounding;Password=${SOUNDING_DB_PASSWORD}"
     depends_on:
       db: { condition: service_healthy }
 
@@ -92,7 +92,7 @@ From the same folder, build and start the demo:
 docker compose up -d --build
 ```
 
-Open <http://localhost:8080>. Once the agents connect, the dashboard shows **demo-host** and the **web** and
+Open <http://localhost:8080>. Once the agents report, the dashboard shows **demo-host** and the **web** and
 **client** containers. The client requests the web server every two seconds.
 
 ### Follow your first request
